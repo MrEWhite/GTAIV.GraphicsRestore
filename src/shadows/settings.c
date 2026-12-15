@@ -1,0 +1,48 @@
+/*
+ * GTAIV.GraphicsRestore - shadows: the [Shadows] options of GTAIV.GraphicsRestore.ini.
+ *
+ * Every default is 1.0.4.0's behaviour (a missing option, or a missing file, gives it):
+ *   Enabled              1: the shadow changes                       0: none - FusionFix's own shadows, as without
+ *                           the mod (shadows_off, shadows.c)
+ *   FusionFixShadows     0: 1.0.4.0's shadows through and through: FusionFix's shadow options and its changes to
+ *                           what casts shadows are left out (fusionfix_undo.c, lamp_models.c)
+ *                        1: FusionFix's shadow options and improvements apply to the 1.0.4.0 shadow system
+ *                           (fusionfix.c, lamps.c, vehicles.c)
+ *   TreeImpostersAs1040  1: 64x64 tree imposters                     0: 1.2.0.59's size (shadows.c)
+ *   TreeStippleAs1040    1: tree imposters cut with 1.0.4.0's stipple 0: with FusionFix's (trees.c)
+ * They are read once, when the mod starts (they decide what is patched), so a change applies the next time the game
+ * starts. Nothing here runs while the game runs. The options after Enabled are only read with Enabled = 1.
+ */
+#include "shadows_internal.h"
+
+shadow_settings g_settings = {
+    .fusionfix = 0,
+    .tree_imposters_1040 = 1,
+    .tree_stipple_1040 = 1,
+};
+
+static u8 read_option(const char *key, u8 fallback) {
+    return GetPrivateProfileIntA("Shadows", key, fallback, g_ini_path) != 0;
+}
+
+int shadows_enabled(void) {
+    return read_option("Enabled", 1);
+}
+
+void read_settings(void) {
+    g_settings.fusionfix = read_option("FusionFixShadows", 0);
+    g_settings.tree_imposters_1040 = read_option("TreeImpostersAs1040", 1);
+    g_settings.tree_stipple_1040 = read_option("TreeStippleAs1040", 1);
+    log_text(g_settings.fusionfix
+                 ? "FusionFixShadows = 1: FusionFix's shadow options and improvements apply to the 1.0.4.0 shadows\r\n"
+                 : "FusionFixShadows = 0: 1.0.4.0's shadows through and through (FusionFix's shadow options and "
+                   "changes left out)\r\n");
+    /* options of A12 and before, now part of FusionFixShadows */
+    static const char *const former[2] = {"VehiclesCastAtNight", "OccupantsCastShadows"};
+    for (u32 i = 0; i < 2; i++)
+        if (GetPrivateProfileIntA("Shadows", former[i], -7, g_ini_path) != (u32)-7) {
+            log_text(former[i]);
+            log_text(" in " GR_NAME ".ini is no longer used: vehicles at night and people inside vehicles follow "
+                     "FusionFixShadows (and FusionFix's options)\r\n");
+        }
+}

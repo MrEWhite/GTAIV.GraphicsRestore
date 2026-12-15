@@ -1,0 +1,261 @@
+/*
+ * GTAIV.GraphicsRestore - stipple: the game's original stipple (the all_stips dot patterns) in FusionFix's shaders.
+ *
+ * GTA IV cuts pixels away in a dot pattern (stipple) where something is see-through: objects fading in and out (the
+ * fade, globalScalars.x), leaves, grass, hair, fences (the texture's alpha), and their shadows. In 1.2.0.59 about
+ * 500 material programs pick an 8x8 dot pattern from the 32x32 StippleTexture, all_stips (16 patterns, by how
+ * see-through the pixel is), at the pixel's position on the screen, and cut the pixel where the pattern is dark.
+ * FusionFix took that out of its shaders: for the fade it either cuts nothing or uses a 2x2 dither, for leaves and
+ * other alpha a hard cut at 0.3125 (with a 2x2 dither on top for trees, grass and hair), for shadows an
+ * interleaved-gradient noise; and its stipple.wtd is no longer all_stips (it is a lookup texture of its own, read by
+ * its final composite).
+ *
+ * The mod's Stipple folder holds FusionFix's material shaders with 1.2.0.59's stipple put back
+ * (tools/build_stipple.py: in every program 1.2.0.59 stipples, its stipple cut, with the same values, and
+ * FusionFix's cuts that took its place switched off with it; FusionFix's own other cuts stay). The shaders do it
+ * when the device constant c198.x is 1 (no other shader of the game or FusionFix uses c198); with 0 they are exactly
+ * FusionFix's. Two sets: for FusionFix 5.1.2 and for its newer (dev) builds, whose shaders differ.
+ *
+ * The mod puts all_stips (core/all_stips.c) on sampler 10, where 1.2.0.59 has its StippleTexture, and c198.x = 1:
+ *   - wherever the game puts its StippleTexture there: the game binds it as a global texture of its effects
+ *     (ac7570, from three places: when it is loaded, after a device reset, and a render callback), right then,
+ *     through the game's device wrapper, so that the wrapper's records stay true;
+ *   - except for the final composite (92f570, called once per frame from 92f553): FusionFix's composite reads its
+ *     own StippleTexture there (its lookup texture), so it gets it back, with c198.x = 0, for the composite only,
+ *     and all_stips again after it.
+ * The tree imposter generation (shadows/trees.c) puts all_stips there for its own draw, and puts back what was there.
+ *
+ * Settings ([Stipple] in GTAIV.GraphicsRestore.ini, read once at start-up):
+ *   Enabled            1: the original stipple (it needs the Stipple folder's files)   0: the mod changes nothing
+ */
+#include "stipple.h"
+#include "../core/d3d9.h"
+#include "stipple_files.h"
+#include "../shadows/shadows.h"
+
+#define SET_STIPPLE       0xac7570    /* sets the StippleTexture global: push [esp+4]; push [154e010]; call 437460 */
+#define VAR_SET           0x437460    /* grcEffect global variable set (id, texture): binds it at once */
+#define STIPPLE_VAR       0x154e010   /* the StippleTexture global's id */
+#define GAME_STIPPLE      0x15b0e8c   /* the game's StippleTexture (FusionFix's file): a grcTexturePC */
+#define GRC_TEXTURE_PC    0xfca72c    /* its vtable; the Direct3D texture at +0x18 */
+#define GLOBALS_HELD      0x17ed918   /* not 0: 437460 does not bind (a display list is being recorded) */
+#define VAR_PS_SAMPLER    0x18deeee   /* + 48 * id: a global texture's pixel sampler (0xffff: none) */
+#define COMPOSITE_CALL    0x92f553    /* the call of the composite's setup and draw */
+#define COMPOSITE         0x92f570
+#define WRAPPER           0x17ed8d8   /* the game's device wrapper; the real device at +0x11ac */
+#define SWITCH            198         /* c198.x: 1 = the original stipple */
+#define SAMPLER           10
+
+static u8 g_active;                                   /* installed, with the shaders in place */
+static u8 g_ours_on;                                  /* all_stips is on sampler 10 for the scene */
+static u8 g_swapped;                                  /* the composite has FusionFix's texture for now */
+volatile u32 g_stipple_binds, g_stipple_bind_failures;
+static volatile u8 g_status_due;
+
+int stipple_enabled(void) {
+    return GetPrivateProfileIntA("Stipple", "Enabled", 1, g_ini_path) != 0;
+}
+
+/* ---------------------------------------------------------------- the Stipple folder's files
+   Copied by the user into the game's update folder (the mod cannot load them itself); checked at start-up only. A
+   file counts as in place when it is the Stipple folder's for FusionFix 5.1.2 or for the dev builds, or the Shadows
+   folder's (its files have the original stipple in them too). */
+static const char *g_first_missing;
+static u32 g_n_release, g_n_dev, g_n_shadows;
+
+static u32 stipple_files_in_place(void) {
+    u32 count = 0;
+    g_first_missing = 0;
+    g_n_release = g_n_dev = g_n_shadows = 0;
+    for (u32 i = 0; i < N_STIPPLE_FILES; i++) {
+        u32 size, hash;
+        int ok = update_file(g_stipple_files[i].path, &size, &hash);
+        if (ok && mod_file_is(&g_stipple_files[i], size, hash)) {
+            g_n_release++;
+        } else if (ok && mod_file_is(&g_stipple_dev_files[i], size, hash)) {
+            g_n_dev++;
+        } else if (ok && shadows_file_is(g_stipple_files[i].path, size, hash)) {
+            g_n_shadows++;
+        } else {
+            if (!g_first_missing) g_first_missing = g_stipple_files[i].path;
+            continue;
+        }
+        count++;
+    }
+    return count;
+}
+
+/* 1 if the file is the Stipple folder's (either set), as shipped */
+int stipple_file_is(const char *path, u32 size, u32 hash) {
+    return mod_file_listed(g_stipple_files, g_stipple_dev_files, N_STIPPLE_FILES, path, size, hash);
+}
+
+static u32 check_stipple_files(int enabled) {
+    u32 n = stipple_files_in_place();
+    if (enabled && n == N_STIPPLE_FILES) {
+        log_text("the files of the mod's Stipple folder are in the game's update folder (");
+        if (g_n_release) {
+            log_dec(g_n_release);
+            log_text(" for FusionFix 5.1.2");
+        }
+        if (g_n_dev) {
+            log_text(g_n_release ? ", " : "");
+            log_dec(g_n_dev);
+            log_text(" for its dev builds");
+        }
+        if (g_n_shadows) {
+            log_text(g_n_release || g_n_dev ? ", " : "");
+            log_dec(g_n_shadows);
+            log_text(" the Shadows folder's");
+        }
+        log_text(")\r\n");
+        if (g_ff_newer && g_n_release) {
+            log_text("the Stipple folder: files for FusionFix 5.1.2 with a newer FusionFix - copy the Stipple folder's "
+                     "\"FusionFix dev\" update folder instead\r\n");
+        } else if (!g_ff_newer && g_n_dev) {
+            log_text("the Stipple folder: files for FusionFix's dev builds with FusionFix 5.x - copy the Stipple "
+                     "folder's \"FusionFix 5.1.2\" update folder instead\r\n");
+        }
+    } else if (enabled) {
+        log_text("the mod's Stipple folder: ");
+        log_dec(N_STIPPLE_FILES - n);
+        log_text(" of its ");
+        log_dec(N_STIPPLE_FILES);
+        log_text(" files missing from the game's update folder or another version (the first: update\\");
+        log_text(g_first_missing);
+        log_text(") - copy the Stipple folder's update folder for your FusionFix into the game folder");
+        log_text(n ? "; the others have the original stipple\r\n" : "; without them the stipple stays FusionFix's\r\n");
+    } else if (g_n_release || g_n_dev) {
+        log_text("the mod's Stipple folder: ");
+        log_dec(g_n_release + g_n_dev);
+        log_text(" of its files are in the game's update folder - they work as FusionFix's own while Enabled = 0\r\n");
+    }
+    return n;
+}
+
+void stipple_off(void) {
+    log_text("Enabled = 0: the stipple is left as it is - FusionFix's own\r\n");
+    check_stipple_files(0);
+}
+
+/* ---------------------------------------------------------------- sampler 10 (render thread) */
+static void *wrapper(void) {
+    return *(void **)CE(WRAPPER);
+}
+
+/* the real Direct3D device, or 0 while the wrapper records into a command buffer (all_stips is made with it) */
+static void *real_device(void) {
+    u8 *w = (u8 *)wrapper();
+    if (!w || *(u32 *)(w + 0x11b4) > 3) return 0;
+    return *(void **)(w + 0x11ac);
+}
+
+/* the Direct3D texture of the game's StippleTexture (FusionFix's), or 0 */
+static void *game_texture(void) {
+    const u8 *t = *(const u8 *const *)CE(GAME_STIPPLE);
+    if (!t || *(const u32 *)t != CE(GRC_TEXTURE_PC)) return 0;
+    return *(void *const *)(t + 0x18);
+}
+
+/* through the wrapper, as the game sets textures: sampler 10 and the switch */
+static void put(void *texture, float on) {
+    void *w = wrapper();
+    dev_set_texture(w, SAMPLER, texture);
+    float c[4] = {on, 0.0f, 0.0f, 0.0f};
+    dev_set_pixel_shader_constant_f(w, SWITCH, c, 1);
+}
+
+static void put_ours(void) {
+    void *ours = all_stips_texture(real_device());
+    if (!ours) {
+        g_stipple_bind_failures++;
+        return;
+    }
+    put(ours, 1.0f);
+    g_ours_on = 1;
+    if (!g_stipple_binds++) {
+        g_status_due = 1;
+        background_start();                           /* for the log line */
+    }
+}
+
+/* in place of ac7570: the game's own set (it binds FusionFix's texture to sampler 10), then all_stips in its place */
+__attribute__((used)) void stipple_set_global(void *texture) {
+    ((void (*)(u32, void *))CE(VAR_SET))(*(u32 *)CE(STIPPLE_VAR), texture);
+    if (!g_active || g_swapped) return;               /* not during the composite */
+    if (*(u32 *)CE(GLOBALS_HELD)) return;             /* the game did not bind it now */
+    u32 id = *(u32 *)CE(STIPPLE_VAR);
+    if (!texture || !id || texture != *(void **)CE(GAME_STIPPLE)) return;
+    if (*(u16 *)(CE(VAR_PS_SAMPLER) + 48 * id) != SAMPLER) return;   /* not where the shaders read it */
+    put_ours();
+}
+
+__attribute__((naked, used)) static void set_stipple_thunk(void) {
+    __asm__ volatile("pushl 4(%esp)\n\t"              /* the texture (cdecl, as ac7570) */
+                     "calll _stipple_set_global\n\t"
+                     "addl $4, %esp\n\t"
+                     "retl");
+}
+
+/* around the composite: FusionFix's texture and c198 = 0 for it, all_stips again after it */
+__attribute__((used)) void stipple_before_composite(void) {
+    if (!g_ours_on) return;
+    void *ff = game_texture();
+    if (!ff) return;                                  /* never: then all_stips stays, as it has been */
+    put(ff, 0.0f);
+    g_ours_on = 0;
+    g_swapped = 1;
+}
+
+__attribute__((used)) void stipple_after_composite(void) {
+    if (!g_swapped) return;
+    g_swapped = 0;
+    put_ours();
+}
+
+u32 g_composite;
+__attribute__((naked, used)) static void composite_thunk(void) {
+    __asm__ volatile("pushal\n\t"
+                     "calll _stipple_before_composite\n\t"
+                     "popal\n\t"
+                     "calll *_g_composite\n\t"         /* ecx: the post-processing object, as the game passed it */
+                     "pushal\n\t"
+                     "calll _stipple_after_composite\n\t"
+                     "popal\n\t"
+                     "retl");
+}
+
+void stipple_background(void) {
+    if (!g_status_due) return;
+    g_status_due = 0;
+    log_text("stipple: all_stips on sampler 10 (the original stipple is drawn)");
+    if (g_stipple_bind_failures) log_text(" - it could not be put there at first: the texture was not made yet");
+    log_text("\r\n");
+    log_flush();
+}
+
+/* ---------------------------------------------------------------- start-up */
+static const u8 g_set_stipple_code[] = {
+    0xff, 0x74, 0x24, 0x04,                           /* push [esp+4]       (the texture) */
+    0xff, 0x35,                                       /* push [154e010]     (the StippleTexture id; the address is */
+};                                                    /*                     checked apart: Windows may move the exe) */
+
+int stipple_init(void) {
+    u32 n = check_stipple_files(1);
+    if (!n) {
+        log_text("stipple: none of the Stipple folder's files are in place - nothing to do\r\n");
+        return 0;
+    }
+    if (!expect_code(SET_STIPPLE, g_set_stipple_code, sizeof g_set_stipple_code, "StippleTexture set") ||
+        *(const u32 *)CE(SET_STIPPLE + sizeof g_set_stipple_code) != CE(STIPPLE_VAR) ||
+        !calls_to(SET_STIPPLE + sizeof g_set_stipple_code + 4, VAR_SET) || !calls_to(COMPOSITE_CALL, COMPOSITE)) {
+        log_text("stipple: the game's code is not as expected (another version or another mod)\r\n");
+        return 0;
+    }
+    g_composite = CE(COMPOSITE);
+    g_active = 1;
+    patch_jmp(SET_STIPPLE, (void *)set_stipple_thunk);
+    patch_call(COMPOSITE_CALL, (void *)composite_thunk);
+    log_text("stipple: installed\r\n");
+    return 1;
+}
