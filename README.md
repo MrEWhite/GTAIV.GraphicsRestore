@@ -78,7 +78,7 @@ AlphaToMaskScale=1
 [Definition]
 Enabled=1
 StippleFilter=0
-StippleFilterScale=2
+StippleFilterScale=1
 
 [Stipple]
 Enabled=1
