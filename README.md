@@ -1,7 +1,7 @@
 # GTAIV.GraphicsRestore
 
 Adds the Xbox 360's 2x MSAA to the current Steam version of Grand Theft Auto IV (1.2.0.59, the "Complete Edition"),
-and can bring back other graphical features from older builds and console versions of the game. It runs on top of
+and can bring back other graphics features from older and console versions. It runs on top of
 [FusionFix](https://github.com/ThirteenAG/GTAIV.EFLC.FusionFix).
 
 > [!WARNING]
@@ -12,14 +12,14 @@ and can bring back other graphical features from older builds and console versio
 
 ## Goal
 
-This mod is intended to add graphical features missing from the PC port, or fix present ones. That
-includes 2x MSAA, finally ported over from the Xbox 360 version; vanilla-as-possible depth of field with resolution
-scaling; the original shadow system (derived from 1.0.4.0 in this case); the original stipple pattern (which is
-handled much better here with MSAA than it was originally); and even the original static blur and stipple blur with
-resolution scaling (the latter gives the Xbox 360 version that "oil painting" look), if you want those things for
-some reason.
+This mod is intended to add graphical features missing from the PC port, or fix present ones. The main one is 2x
+MSAA, finally ported over from the Xbox 360 version, and it is the only feature that is on by default.
 
-MSAA is the main feature and the only one that is on by default. The rest are optional.
+The rest are optional: vanilla-as-possible depth of field with resolution scaling; the original shadow system
+(derived from 1.0.4.0 in this case); the original stipple pattern (which is handled much better here with MSAA than
+it was originally), at the size it has on the Xbox 360 if you like; and even the original static blur and stipple
+filter with resolution scaling (the latter gives the Xbox 360 version that "oil painting" look), if you want those
+things for some reason.
 
 ## Features
 
@@ -77,8 +77,8 @@ AlphaToMaskScale=1
 
 [Definition]
 Enabled=1
-StippleBlur=1
-StippleBlurScale=2
+StippleFilter=0
+StippleFilterScale=2
 
 [Stipple]
 Enabled=1

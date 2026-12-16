@@ -1,0 +1,26 @@
+LIBRARY kernel32.dll
+EXPORTS
+GetModuleHandleA@4
+GetModuleFileNameA@12
+VirtualProtect@16
+VirtualAlloc@16
+CreateFileA@28
+WriteFile@20
+CloseHandle@4
+DisableThreadLibraryCalls@4
+FlushInstructionCache@12
+GetCurrentProcess@0
+ExitProcess@4
+AddVectoredExceptionHandler@8
+GetProcAddress@8
+GetCurrentThreadId@0
+GetModuleHandleExA@12
+GetPrivateProfileIntA@16
+GetFileAttributesA@4
+GetFileAttributesExA@12
+GetEnvironmentVariableA@12
+WritePrivateProfileStringA@16
+CreateThread@24
+Sleep@4
+GetTickCount@0
+ReadFile@20
