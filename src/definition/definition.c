@@ -27,10 +27,13 @@
  * What the mod does
  *   The Definition folder holds FusionFix's rage_postfx.fxc with the three put back, each with its own switch
  *   (tools/build_definition.py); FusionFix's motion blur is not touched. The shader takes everything from pixel
- *   shader constants no other shader of the game, FusionFix or the mod reads (c150-c197, and for the
- *   depth of field c106-c109, c114-c117, c121-c124; layout: build_definition.py). The mod sets them on the render
- *   thread right before the composite is drawn: in the composite's setup (92f570), at its call that hands the
- *   effect dofBlur (930391), the last thing before the draw (9303a9, which FusionFix hooks).
+ *   shader constants no other shader of the game, FusionFix or the mod reads (c143-c197, and for the depth of
+ *   field c106-c109, c114-c117, c121-c124; layout: build_definition.py). The mod sets them on the render thread
+ *   right before the composite is drawn: in the composite's setup (92f570), at its call that hands the effect
+ *   dofBlur (930391), the last thing before the draw (9303a9, which FusionFix hooks).
+ *   - Stipple smoothing: drawn as a pass of its own before the composite, in place of FusionFix's stipple filter
+ *     (stipple_pass.c), so the depth of field and the motion blur read the smoothed picture; in the composite
+ *     itself only when that pass does not draw.
  *   - Static blur: applied to every pixel, as 1.2.0.59 does to every pixel of an opaque surface (it differs only
  *     where nothing was drawn: the sky, which 1.2.0.59 blurs by depth of field instead).
  *   - With the mod's 2x MSAA (msaa/), G-buffer 2's alpha holds the 360's edge codes: the composite blends those
@@ -74,8 +77,8 @@
  *     5.1.2 and the dev builds - it tests the state's address, not the state - so its pass runs then too, with the
  *     timecycle's blur 0 outside cutscenes.)
  *   - The taps are read only where f^2 is not 0. When they are not the stipple smoothing's taps (the two scales
- *     differ), an outlier - replaced by the average of the stipple taps - is blended by f^2 with
- *     the depth of field's taps too, as 1.2.0.59's outlier is the average of its depth of field's taps.
+ *     differ), an outlier - replaced by the average of the stipple taps - is blended by f^2 with the depth of
+ *     field's taps too, as 1.2.0.59's outlier is the average of its depth of field's taps.
  *   - Halo fix (DepthOfFieldHaloFix = 1, not 1.2.0.59): 1.2.0.59 blends a distant pixel with its taps even where
  *     they fall on a sharp object in front of it, so the object's colour spreads onto the blurred background round
  *     it (by a 720p pixel or two; by s times that when scaled). With the fix every read of a tap (up to 3 x 3 a
@@ -95,8 +98,9 @@
  *   StaticBlur           0: none, as the 360 (c197.z = 0)                    1: the static blur, as 1.2.0.59 on PC
  *   StaticBlurScale      1: as at 720p                                       0: per pixel, as 1.2.0.59
  *   StippleFilter        1: FusionFix's stipple filter alone (c196.z = 0), the default
- *                        0: the mod's stipple smoothing, as 1.2.0.59 (with Definition Off); FusionFix's filter off
- *   StippleFilterScale     0: per pixel, as 1.2.0.59    1: taps as at 720p     2: and the test as at 720p, as the 360
+ *                        0: the mod's stipple smoothing, as 1.2.0.59 (with Definition Off), drawn as a pass of its
+ *                           own before the composite (stipple_pass.c); FusionFix's filter is never drawn
+ *   StippleFilterScale   0: per pixel, as 1.2.0.59   1: taps as at 720p   2: and the test as at 720p, as the 360
  *   DepthOfField         1: 1.2.0.59's (FusionFix's menu switches it)        0: FusionFix's (c107.x = 0)
  *   DepthOfFieldScale    1: as at 720p                                       0: per pixel, as 1.2.0.59
  *   DepthOfFieldHaloFix  1: no halo round sharp objects (not 1.2.0.59)       0: as 1.2.0.59
@@ -109,26 +113,33 @@
 #define DOFBLUR_SET_CALL  0x930391    /* composite setup: the effect variable set (436d70) of dofBlur */
 #define EFFECT_VAR_SET    0x436d70
 #define DEVICE            0x17ed8d8   /* pointer to the game's IDirect3DDevice9 */
-#define FIRST_CONSTANT    143         /* c143-c146: the 720p test's centre reads; c147: its control; */
-#define N_CONSTANTS       55          /* c150-c158: static blur, tap D x 9 reads; c160-c195: stipple smoothing, */
-                                      /* 4 taps x 9 reads; c196, c197: their controls (c148, c149, c159: unused, 0) */
+/* The blur's and the smoothing's constants, set as one run of registers, c143-c197:
+     c143-c146  the 720p test's centre reads          c147       its control
+     c150-c158  static blur: tap D, 9 reads           c160-c195  stipple smoothing: 4 taps of 9 reads each
+     c196       the stipple smoothing's control       c197       the static blur's control
+   (c148, c149 and c159 are not used and stay 0). The names below are indices into that run. */
+#define FIRST_CONSTANT    143
+#define N_CONSTANTS       55
 #define CENTRE_READS      0           /* index of c143 */
 #define CENTRE_CONTROL    4           /* c147: (720p test on, K >= 2, 0, 0) */
 #define STATIC_READS      7           /* index of c150 */
 #define STIPPLE_READS     17          /* index of c160 */
-#define STIPPLE_CONTROL   53          /* c196 */
-#define STATIC_CONTROL    54          /* c197 */
+#define STIPPLE_CONTROL   53          /* c196: (K >= 2, K = 3, smoothing in the composite, smoothing in the pass) */
+#define STATIC_CONTROL    54          /* c197: (K >= 2, K = 3, static blur on, MSAA edge blend 0 / 1 / 2) */
 /* the depth of field's, set in three runs of registers no other shader reads: c106-c109, c114-c117, c121-c122 */
 #define DOF_FIRST_A       106         /* c106: the game's dofBlur; c107: control; c108, c109: offset -1.5 */
 #define DOF_FIRST_B       114         /* c114, c115: offset -0.5; c116, c117: offset 0.5 */
 #define DOF_FIRST_C       121         /* c121, c122: offset 1.5; c123: not used; c124: halo fix */
 
-static u8 g_static_blur, g_static_blur_scale, g_stipple_smoothing, g_stipple_smoothing_scale, g_dof, g_dof_scale, g_dof_halo;
+static u8 g_static_blur, g_static_blur_scale, g_stipple_smoothing, g_stipple_smoothing_scale;
+static u8 g_dof, g_dof_scale, g_dof_halo;
 
+/* an option of [Definition] that is on or off */
 static u8 read_option(const char *key, u8 fallback) {
     return GetPrivateProfileIntA("Definition", key, fallback, g_ini_path) != 0;
 }
 
+/* an option of [Definition] with levels 0 to 'highest' */
 static u8 read_level(const char *key, u8 fallback, u8 highest) {
     u32 v = GetPrivateProfileIntA("Definition", key, fallback, g_ini_path);
     return v > highest ? highest : (u8)v;
@@ -140,6 +151,7 @@ int definition_enabled(void) {
 
 /* ---------------------------------------------------------------- the Definition folder's files
    Copied by the user into the game's update folder (the mod cannot load them itself); checked at start-up only. */
+/* how many of the files are there as shipped; the first that is not, and the first that is (0: none) */
 static u32 definition_files_in_place(const char **first_other, const char **first_in_place) {
     u32 count = 0;
     *first_other = *first_in_place = 0;
@@ -164,6 +176,7 @@ int definition_composite_ready(void) {
     return g_installed && g_files_ok;
 }
 
+/* sets g_files_ok and logs what the user has to copy (enabled) or to put back (not enabled) */
 static void check_definition_files(int enabled) {
     const char *other, *in_place;
     u32 n = definition_files_in_place(&other, &in_place);
@@ -270,12 +283,14 @@ static u32 tap_reads(u32 t, float s, u32 first) {
     return x.n > y.n ? x.n : y.n;
 }
 
+/* a control register: (K >= 2, K = 3, on, 0) */
 static void control(u32 index, u32 k, u8 on) {
     g_constants[index][0] = k >= 2 ? 1.0f : 0.0f;
     g_constants[index][1] = k >= 3 ? 1.0f : 0.0f;
     g_constants[index][2] = on ? 1.0f : 0.0f;
 }
 
+/* s for screen height h: how far the taps of an option are spread - h / 720 when it is scaled, 1 when not */
 static float spread(u8 scaled, u32 h) {
     float s = scaled ? (float)h / 720.0f : 1.0f;
     return s > 7.0f ? 7.0f : s;                       /* 5040p: as far as the 16 texels of axis_box reach */
@@ -304,6 +319,7 @@ static u32 centre_reads(float s) {
 static float g_dof_a[4][4], g_dof_b[4][4], g_dof_c[4][4];   /* c106-c109, c114-c117, c121-c124 */
 static u32 g_dof_k;
 
+/* the reads of one offset along an axis, into its two registers (3 positions, 3 weights) */
 static void dof_axis(float offset, float s, float *pos, float *weight) {
     axis_reads r;
     axis_box(offset, s, 3, &r);
@@ -314,6 +330,7 @@ static void dof_axis(float offset, float s, float *pos, float *weight) {
     if (r.n > g_dof_k) g_dof_k = r.n;
 }
 
+/* the depth of field's constants for screen height h (but c106 and c107.x, which are set per frame) */
 static void work_out_dof(u32 h) {
     float s = spread(g_dof_scale, h);
     g_dof_k = 1;
@@ -331,9 +348,11 @@ static void work_out_dof(u32 h) {
     g_dof_a[1][0] = 0.0f;                             /* per frame: FusionFix's menu (definition_before_composite) */
     g_dof_a[1][1] = g_dof_k >= 2 ? 1.0f : 0.0f;
     g_dof_a[1][2] = g_dof_k >= 3 ? 1.0f : 0.0f;
-    g_dof_a[1][3] = g_dof_scale != (g_stipple_smoothing_scale != 0) ? 1.0f : 0.0f;   /* the taps differ: outliers too */
+    /* the taps differ: outliers too */
+    g_dof_a[1][3] = g_dof_scale != (g_stipple_smoothing_scale != 0) ? 1.0f : 0.0f;
 }
 
+/* every constant for screen height h (but those set per frame, in definition_before_composite) */
 static void work_out_reads(u32 h) {
     memset(g_constants, 0, sizeof g_constants);
     if (g_stipple_smoothing_scale == 2) {
@@ -388,9 +407,10 @@ static volatile u8 g_composites_seen;                 /* the game runs: the back
 
 /* ---------------------------------------------------------------- FusionFix's stipple filter
    FusionFix's own stipple filter (a pass of its own before the composite, [SRF] StippleFilter, on by default) smooths
-   stipple a second time on top of 1.2.0.59's. With StippleFilter = 0 the mod turns it off, whatever the menu's
-   Definition is (so with Definition On, when 1.2.0.59's smoothing is not drawn, nothing smooths the stipple: the
-   mod's is the only stipple filter then). FusionFix reads
+   stipple a second time on top of 1.2.0.59's. With StippleFilter = 0 FusionFix's filter is never drawn, whatever the
+   menu's Definition is (so with Definition On, when 1.2.0.59's smoothing is not drawn, nothing smooths the stipple:
+   the mod's is the only stipple filter then). Its pass is kept running, though, while the mod draws its own
+   smoothing in it (stipple_pass.c), and turned off when it does not. FusionFix reads
    [SRF] StippleFilter once, into a flag of its post-processing object (PostFxResources.useStippleFilter), which its
    post-processing (in the composite's draw, after the mod's call at 930391) asks every frame; the mod sets that flag
    there. It is found in FusionFix's code (5.1.2 and newer alike): the function reading "StippleFilter" stores the
@@ -399,39 +419,46 @@ static volatile u8 g_composites_seen;                 /* the game runs: the back
    in FusionFix's code; if anything differs the mod leaves FusionFix's filter alone and the log says so.
    Only the flag in memory is changed, never FusionFix's setting. */
 static u8 *g_ff_filter;                               /* FusionFix's flag, or 0 */
+static volatile i32 g_menu_definition = 1;            /* FusionFix's Definition (its menu's): its default until it is
+                                                         read on the background thread (below) */
 
 typedef struct {
     u8 *start;
     u32 size;
 } ff_section;
 
+/* a section of FusionFix's module (".text", ".data", ...) by its name in the PE header's section table */
 static int ff_find_section(const char *name, ff_section *out) {
     const u8 *m = (const u8 *)g_ff_module;
-    const u8 *nt = m + *(const u32 *)(m + 0x3c);
-    u32 count = *(const u16 *)(nt + 6), opt = *(const u16 *)(nt + 20);
+    const u8 *nt = m + *(const u32 *)(m + 0x3c);      /* the PE header */
+    u32 count = *(const u16 *)(nt + 6);               /* NumberOfSections */
+    u32 opt = *(const u16 *)(nt + 20);                /* SizeOfOptionalHeader: the section table follows it */
     const u8 *sec = nt + 24 + opt;
-    for (u32 i = 0; i < count; i++, sec += 40) {
+    for (u32 i = 0; i < count; i++, sec += 40) {      /* 40 bytes a section: its name is the first 8 */
         u32 k = 0;
         while (k < 8 && name[k] && sec[k] == (u8)name[k]) k++;
         if (k < 8 && !name[k] && !sec[k]) {
-            out->start = (u8 *)m + *(const u32 *)(sec + 12);
-            out->size = *(const u32 *)(sec + 8);
+            out->start = (u8 *)m + *(const u32 *)(sec + 12);   /* VirtualAddress */
+            out->size = *(const u32 *)(sec + 8);               /* VirtualSize */
             return 1;
         }
     }
     return 0;
 }
 
+/* 1 if the n bytes at p are those of pat */
 static int bytes_at(const u8 *p, const u8 *pat, u32 n) {
     for (u32 i = 0; i < n; i++)
         if (p[i] != pat[i]) return 0;
     return 1;
 }
 
+/* FusionFix's flag, found as described above; 0 unless every step finds exactly what it expects */
 u8 *find_ff_filter(void) {
     ff_section text, data, rdata;
     if (!ff_find_section(".text", &text) || !ff_find_section(".data", &data) || !ff_find_section(".rdata", &rdata))
         return 0;
+    /* 1. the text "StippleFilter" in FusionFix's constants: once */
     static const u8 name[] = "\0StippleFilter";       /* with the 0 before it and the one after it */
     u8 *str = 0;
     u32 found = 0;
@@ -441,7 +468,9 @@ u8 *find_ff_filter(void) {
             found++;
         }
     if (found != 1) return 0;
-    u8 ref[13] = {0xc7, 0x00, 0, 0, 0, 0, 0xc7, 0x40, 0x04, 0x0d, 0x00, 0x00, 0x00};   /* the string_view */
+    /* 2. the code that uses it, once: mov dword ptr [eax], text; mov dword ptr [eax + 4], 13 (a string_view of
+          the name, its length 13, for the settings reader) */
+    u8 ref[13] = {0xc7, 0x00, 0, 0, 0, 0, 0xc7, 0x40, 0x04, 0x0d, 0x00, 0x00, 0x00};
     *(u32 *)(ref + 2) = (u32)str;
     u8 *use = 0;
     found = 0;
@@ -451,55 +480,63 @@ u8 *find_ff_filter(void) {
             found++;
         }
     if (found != 1) return 0;
-    u8 *store = 0;                                    /* setne al, then mov byte ptr [edi + offset], al */
+    /* 3. where the value read is stored, soon after: setne al, then mov byte ptr [edi + offset], al */
+    u8 *store = 0;
     for (u8 *p = use + 13; p < use + 80 && !store; p++)
         if (p[0] == 0x0f && p[1] == 0x95 && p[2] == 0xc0)
             for (u8 *q = p + 3; q < p + 19 && !store; q++)
                 if (q[0] == 0x88 && q[1] == 0x87) store = q;
     if (!store) return 0;
     i32 offset = *(i32 *)(store + 2);
-    u8 *fn = use;                                     /* the function: int3 padding, then push ebp; mov ebp, esp */
+    /* 4. the start of that function, before it: int3 padding, then push ebp; mov ebp, esp - and edi must be
+          the object it is called for (mov edi, ecx near its start) */
+    u8 *fn = use;
     while (fn > use - 4096 && !(fn[-1] == 0xcc && fn[0] == 0x55 && fn[1] == 0x8b && fn[2] == 0xec)) fn--;
     if (fn <= use - 4096) return 0;
     int this_in_edi = 0;
     for (u8 *p = fn; p < fn + 64; p++)
         if (p[0] == 0x8b && p[1] == 0xf9) this_in_edi = 1;    /* mov edi, ecx */
     if (!this_in_edi) return 0;
+    /* 5. the one call of that function, which names the object: mov ecx, object; call fn */
     u32 object = 0;
     found = 0;
-    for (u8 *p = text.start; p + 10 <= text.start + text.size; p++)   /* mov ecx, object; call fn */
+    for (u8 *p = text.start; p + 10 <= text.start + text.size; p++)
         if (p[0] == 0xb9 && p[5] == 0xe8 && (u32)(p + 10) + *(i32 *)(p + 6) == (u32)fn) {
             object = *(u32 *)(p + 1);
             found++;
         }
     if (found != 1) return 0;
+    /* 6. the flag: in FusionFix's data, 0 or 1, and read somewhere by cmp byte ptr [flag], 0 */
     u8 *flag = (u8 *)(object + (u32)offset);
     if (flag < data.start || flag >= data.start + data.size || *flag > 1) return 0;
-    u8 read[7] = {0x80, 0x3d, 0, 0, 0, 0, 0x00};      /* cmp byte ptr [flag], 0 */
+    u8 read[7] = {0x80, 0x3d, 0, 0, 0, 0, 0x00};
     *(u32 *)(read + 2) = (u32)flag;
     for (u8 *p = text.start; p + 7 <= text.start + text.size; p++)
         if (*p == 0x80 && bytes_at(p, read, 7)) return flag;
     return 0;
 }
 
-/* render thread, every frame before FusionFix's post-processing: its flag off. FusionFix sets it only when it reads
-   its settings, so this writes once, and again after each such read. */
-static void apply_ff_filter(void) {
-    static u8 logged;
-    if (*(volatile u8 *)g_ff_filter) {
-        *(volatile u8 *)g_ff_filter = 0;
-        if (!logged) {
-            logged = 1;
-            log_text("FusionFix's stipple filter: turned off (StippleFilter = 0)\r\n");
-            log_flush();
-        }
+/* render thread, every frame before FusionFix's post-processing: its flag as the mod needs it - on while the mod's
+   smoothing is drawn in FusionFix's filter pass (stipple_pass.c: the pass has to run; what it draws is the mod's
+   shader, never FusionFix's filter), off otherwise. FusionFix sets the flag only when it reads its settings, so this
+   writes once, and again after each such read or when the pass is given up. */
+static void apply_ff_filter(u8 pass_in_use) {
+    static u8 logged = 0xff;
+    if (*(volatile u8 *)g_ff_filter != pass_in_use) *(volatile u8 *)g_ff_filter = pass_in_use;
+    if (logged != pass_in_use) {
+        logged = pass_in_use;
+        log_text(pass_in_use ? "FusionFix's stipple filter: its pass is kept running for the mod's smoothing, which "
+                               "is drawn in its place (StippleFilter = 0)\r\n"
+                             : "FusionFix's stipple filter: turned off (StippleFilter = 0)\r\n");
+        log_flush();
     }
 }
 
 /* the dofBlur the game hands the composite effect: kept for the mod's composite (c106); with DepthOfField = 1
    FusionFix's pass gets it with no blur (x, y, z 0; w, the game's Definition, as it was) */
 static float g_dof_zero[4];
-static volatile u8 g_ff_dof = 0xff;                   /* FusionFix's Depth of Field menu: 0 Off .. 5, 0xff not known yet */
+/* FusionFix's Depth of Field menu: 0 Off .. 5, 0xff not known yet */
+static volatile u8 g_ff_dof = 0xff;
 
 __attribute__((used)) void definition_before_composite(void *postfx, const float **dof_blur) {
     static u32 width, height;
@@ -526,7 +563,8 @@ __attribute__((used)) void definition_before_composite(void *postfx, const float
     }
     const float *blur = *dof_blur;
     memcpy(g_dof_a[0], blur, sizeof g_dof_a[0]);
-    g_dof_a[1][0] = g_dof && g_ff_dof != 0 ? 1.0f : 0.0f;   /* until it is known: FusionFix's default, Cutscenes Only */
+    /* until it is known: FusionFix's default, Cutscenes Only */
+    g_dof_a[1][0] = g_dof && g_ff_dof != 0 ? 1.0f : 0.0f;
     if (g_dof) {
         g_dof_zero[3] = blur[3];
         *dof_blur = g_dof_zero;                       /* the set copies it into the effect at once */
@@ -538,11 +576,24 @@ __attribute__((used)) void definition_before_composite(void *postfx, const float
     g_constants[STATIC_CONTROL][3] = (float)edge;
     g_constants[STATIC_CONTROL][2] = !edge && g_static_blur ? 1.0f : 0.0f;
     void *device = *(void **)CE(DEVICE);
+    /* the stipple smoothing: in a pass of its own when FusionFix's filter pass draws it (c196.w), in the composite
+       (c196.z) for a frame after one the pass did not draw, and always when there is no pass */
+    int pass = 0, definition_off = 0;
+    if (g_stipple_smoothing && g_files_ok) {          /* (without the Definition folder's file: no smoothing at all) */
+        void *real = *(void **)((u8 *)device + 0x11ac);   /* the Direct3D device behind the game's wrapper */
+        definition_off = g_composites_seen && g_menu_definition == 0;   /* known to be Off */
+        pass = real ? stipple_pass_frame(real, definition_off) : 0;
+        g_constants[STIPPLE_CONTROL][2] = pass == 2 ? 0.0f : 1.0f;
+        g_constants[STIPPLE_CONTROL][3] = pass ? 1.0f : 0.0f;
+    }
     dev_set_pixel_shader_constant_f(device, FIRST_CONSTANT, &g_constants[0][0], N_CONSTANTS);
     dev_set_pixel_shader_constant_f(device, DOF_FIRST_A, &g_dof_a[0][0], 4);
     dev_set_pixel_shader_constant_f(device, DOF_FIRST_B, &g_dof_b[0][0], 4);
     dev_set_pixel_shader_constant_f(device, DOF_FIRST_C, &g_dof_c[0][0], 4);
-    if (g_ff_filter) apply_ff_filter();
+    /* FusionFix's pass runs for the mod's shader only: until its filter's shader has been found (to be replaced), it
+       runs just while there is something to smooth (Definition Off), and the pass is given up if the shader is not
+       found then */
+    if (g_ff_filter) apply_ff_filter(pass != 0 && (definition_off || stipple_pass_found()));
     if (!g_composites_seen) {
         g_composites_seen = 1;
         background_start();                           /* for FusionFix's settings in the log */
@@ -566,12 +617,13 @@ __attribute__((naked, used)) static void dofblur_set_thunk(void) {
 }
 
 /* ---------------------------------------------------------------- FusionFix's settings (background thread)
-   Its menu's Definition (MAIN.Definition: the shader reads it from FusionFix every frame, c223.z) is asked here for
-   the log; its Depth of Field (MISC.DepthOfField) switches the mod's depth of field. Both every 250 ms, on the background thread: newer versions answer through ASI
-   Settings, which may wait for FusionFix's settings lock; 5.x keeps its menu's options in its settings file
-   (<FusionFix name>.cfg, written on every change), read when it has changed (its .ini only holds its defaults for
-   them). */
-static i32 g_menu_definition = 1, g_menu_dof = 1;     /* FusionFix's defaults until they are read */
+   Its menu's Definition (MAIN.Definition: the shaders read it from FusionFix every frame, c223.z) is asked here for
+   the log and for the stipple smoothing's pass (which only has something to draw with Definition Off); its Depth of
+   Field (MISC.DepthOfField) switches the mod's depth of field. Both every 250 ms, on the background thread: newer
+   versions answer through ASI Settings, which may wait for FusionFix's settings lock; 5.x keeps its menu's options
+   in its settings file (<FusionFix name>.cfg, written on every change), read when it has changed (its .ini only
+   holds its defaults for them). */
+static i32 g_menu_dof = 1;                            /* FusionFix's default until it is read */
 
 static void read_ff_menu(void) {
     if (g_ff_newer) {
@@ -603,9 +655,11 @@ void definition_background(void) {
             log_text("FusionFix's Depth of Field: ");
             log_text(g_dof_names[now]);
             log_text(now == 0   ? " - no depth of field\r\n"
-                     : now == 1 ? " - 1.2.0.59's depth of field, in cutscenes (the timecycle's blur is 0 outside them)\r\n"
+                     : now == 1 ? " - 1.2.0.59's depth of field, in cutscenes (the timecycle's blur is 0 outside "
+                                  "them)\r\n"
                      : now == 5 ? " - 1.2.0.59's depth of field, at the timecycle's strength (as 1.2.0.59)\r\n"
-                                : " - 1.2.0.59's depth of field, weaker than the timecycle's (FusionFix's 70-90%)\r\n");
+                                : " - 1.2.0.59's depth of field, weaker than the timecycle's (FusionFix's "
+                                  "70-90%)\r\n");
             log_flush();
         }
     }
@@ -652,7 +706,8 @@ int definition_init(void) {
     }
     g_static_blur = read_option("StaticBlur", 0);
     g_static_blur_scale = read_option("StaticBlurScale", 1);
-    g_stipple_smoothing = !read_option("StippleFilter", 1);   /* 0: the mod's stipple smoothing; 1: FusionFix's filter */
+    /* 0: the mod's stipple smoothing; 1: FusionFix's filter */
+    g_stipple_smoothing = !read_option("StippleFilter", 1);
     g_stipple_smoothing_scale = read_level("StippleFilterScale", 0, 2);
     g_dof = read_option("DepthOfField", 1);
     g_dof_scale = read_option("DepthOfFieldScale", 1);
@@ -682,16 +737,16 @@ int definition_init(void) {
         return 0;
     }
     g_effect_var_set = CE(EFFECT_VAR_SET);
-    work_out_reads(720);                        /* until the first composite tells the size */
+    work_out_reads(720);                              /* until the first composite tells the size */
     if (g_stipple_smoothing && g_files_ok) {
         g_ff_filter = find_ff_filter();
         if (g_ff_filter) {
             log_text("FusionFix's stipple filter: its switch found (FusionFix + ");
             log_hex((u32)g_ff_filter - (u32)g_ff_module);
-            log_text(") - it is turned off\r\n");
+            log_text(") - FusionFix's filter is not drawn\r\n");
         } else {
-            log_text("FusionFix's stipple filter: its switch was not found (another FusionFix version?) - it is left as "
-                     "FusionFix's settings say; set [SRF] StippleFilter to 0 in FusionFix's ini to turn it off\r\n");
+            log_text("FusionFix's stipple filter: its switch was not found (another FusionFix version?) - its pass is "
+                     "left as FusionFix's settings say; where it runs, the mod's smoothing is drawn in its place\r\n");
         }
     }
     if (g_dof)

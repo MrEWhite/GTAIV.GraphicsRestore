@@ -13,6 +13,10 @@ void definition_off(void);            /* Enabled = 0: changes nothing in the gam
 int definition_init(void);            /* start-up: checks the game's code and installs; 0 = nothing was patched.
                                          With Enabled = 0 (core.c calls it then for [Msaa]): the edge blend alone */
 void definition_background(void);     /* on the background thread, about 4 times a second (core.c) */
+/* stipple_pass.c: the stipple smoothing as a pass of its own, in place of FusionFix's stipple filter */
+int stipple_pass_frame(void *dev, int counts);     /* every frame; 0 no pass, 1 in use, 2 it drew the last frame */
+int stipple_pass_found(void);                      /* FusionFix's filter shader is known (and so never drawn) */
+int stipple_pass_is_ff_filter(const u32 *code, u32 n_tokens);   /* (also the test harness) */
 u8 *find_ff_filter(void);             /* FusionFix's stipple filter flag, or 0 (definition.c; also the test harness) */
 int definition_composite_ready(void); /* rage_postfx.fxc is the mod's and the composite's setup is followed: the
                                          edge blend can be drawn (msaa needs it) */

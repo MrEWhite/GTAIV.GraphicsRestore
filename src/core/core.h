@@ -24,13 +24,14 @@ typedef void *HANDLE;
 typedef int BOOL;
 
 #define GR_NAME    "GTAIV.GraphicsRestore"
-#define GR_VERSION "0.2.0"
+#define GR_VERSION "0.2.1"
 #define FUSIONFIX_ASI "GTAIV.EFLC.FusionFix.asi"    /* the mod only starts when FusionFix is loaded */
 
 /* ---------------------------------------------------------------- Windows (kernel32) */
 __declspec(dllimport) HANDLE __stdcall GetModuleHandleA(const char *);
 __declspec(dllimport) u32 __stdcall GetPrivateProfileIntA(const char *, const char *, i32, const char *);
-__declspec(dllimport) BOOL __stdcall WritePrivateProfileStringA(const char *, const char *, const char *, const char *);
+__declspec(dllimport) BOOL __stdcall WritePrivateProfileStringA(const char *, const char *, const char *,
+                                                                const char *);
 __declspec(dllimport) u32 __stdcall GetFileAttributesA(const char *);
 __declspec(dllimport) BOOL __stdcall GetFileAttributesExA(const char *, u32, void *);
 __declspec(dllimport) u32 __stdcall GetEnvironmentVariableA(const char *, char *, u32);
@@ -64,7 +65,7 @@ void *memset(void *dest, int value, unsigned n);
 void *memmove(void *dest, const void *src, unsigned n);
 int memcmp(const void *a, const void *b, unsigned n);
 
-/* ---------------------------------------------------------------- log: GTAIV.GraphicsRestore.log next to the plugin */
+/* ---------------------------------------------------------------- log: GTAIV.GraphicsRestore.log, by the plugin */
 /* The text is kept in memory (any thread may add to it) and the whole file is rewritten by log_flush(). While the
    game runs, the background thread does the writing, so no game thread ever waits for the disk; before it runs,
    and for a crash (log_flush_now), the file is written at once. */
@@ -74,10 +75,8 @@ void log_hex(u32 value);                             /* 0x0000abcd */
 void log_dec(u32 value);
 void log_flush(void);
 void log_flush_now(void);                            /* crash and fatal-error paths only: writes before returning */
-/* Logs "first call: <what>" the first time it is called with this bit (each step of the mod has its own bit); the
-   crash log shows which steps were reached. Cheap enough for code that runs for every object: only a bit test once
-   the step has been logged. */
-enum {                                                /* the steps: one bit each ("steps reached" in the crash log) */
+/* The steps of the mod that are logged the first time they run: one bit each ("steps reached" in the crash log). */
+enum {
     STEP_SUN_PHASE_UPDATE = 1,                        /* the sun phase's virtual functions 3, 4, 7 and 8 */
     STEP_SUN_PHASE_SETUP = 2,
     STEP_SUN_PHASE_SLOT7 = 4,
@@ -91,15 +90,18 @@ enum {                                                /* the steps: one bit each
     STEP_LAMP_MODEL_DRAW = 1024,
     STEP_VEHICLE_LIGHT = 2048,
 };
-extern volatile u32 g_first_calls;
+extern volatile u32 g_first_calls;                    /* the steps reached so far */
 void log_first_call_now(u32 bit, const char *what);
+/* Logs "first call: <what>" the first time it is called with this step's bit. Cheap enough for code that runs for
+   every object: only a bit test once the step has been logged. */
 static inline void log_first_call(u32 bit, const char *what) {
     if (!(g_first_calls & bit)) log_first_call_now(bit, what);
 }
 
 /* ---------------------------------------------------------------- the background thread
    A thread of the mod's own for everything that touches files while the game runs: it writes the log and, about 4
-   times a second, runs each feature's background function (shadows_background, definition_background). Started by
+   times a second, runs each feature's background function (shadows_background, definition_background,
+   stipple_background). Started by
    the first feature that needs it once the game runs (background_start, any thread, once); game threads never wait
    for it. */
 void background_start(void);
@@ -134,16 +136,20 @@ static inline int mod_file_is(const mod_file *f, u32 size, u32 hash) {
    (size, hash) is either version of it */
 int mod_file_listed(const mod_file *release, const mod_file *dev, u32 n, const char *path, u32 size, u32 hash);
 
-/* ---------------------------------------------------------------- game addresses */
-extern u32 g_ce_delta;                                /* where the exe was loaded - 0x400000 */
-/* How many screen pixels a pixel of a 720p screen is, for a screen this high (1 to 7), and the factor a scaled
-   pixel position is nudged up by so that a whole pixel never lands on the edge of two cells by rounding. */
+/* ---------------------------------------------------------------- the 720p scale
+   For the options that draw a pattern as large as it is on a 720p screen ([Stipple] Scale, [Msaa]
+   AlphaToMaskScale). */
+/* how many screen pixels a pixel of a 720p screen is, for a screen this high (1 to 7) */
 static inline float pixels_per_720p(u32 height) {
-    float s = (float)height / 720.0f;
-    return s < 1.0f ? 1.0f : s > 7.0f ? 7.0f : s;
+    float scale = (float)height / 720.0f;
+    return scale < 1.0f ? 1.0f : scale > 7.0f ? 7.0f : scale;
 }
+/* the factor a scaled pixel position is nudged up by, so that a whole pixel never lands on the edge of two cells
+   by rounding */
 #define CELL_NUDGE 1.00006103515625f                  /* 1 + 2^-14 */
 
+/* ---------------------------------------------------------------- game addresses */
+extern u32 g_ce_delta;                                /* where the exe was loaded - 0x400000 */
 #define CE(address) ((u32)(address) + g_ce_delta)     /* 1.2.0.59 address -> address in this process */
 #define VT(object, slot) ((*(void ***)(object))[slot]) /* entry 'slot' of the object's virtual function table */
 u32 module_size(const u8 *module);                    /* SizeOfImage of a loaded module */

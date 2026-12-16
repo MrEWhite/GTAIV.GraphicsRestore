@@ -1,6 +1,6 @@
 /*
- * GTAIV.GraphicsRestore.asi - restores graphics features of GTA IV 1.0.4.0 in GTA IV 1.2.0.59 (Steam) with
- * FusionFix.
+ * GTAIV.GraphicsRestore.asi - the Xbox 360's 2x MSAA for GTA IV 1.2.0.59 (Steam) with FusionFix, and other
+ * graphics features restored: 1.2.0.59's Definition Off blur, depth of field and stipple, 1.0.4.0's shadows.
  *
  * core.c: the plugin's entry point, the log, the background thread, the path of the settings file, the checks of
  * the mod's files in the game folder, the code-patching helpers and the crash log. The features live in their own
@@ -53,24 +53,24 @@ int memcmp(const void *x, const void *y, unsigned n) {
    For the log only, so they are almost never contended: the holder copies a line of text, or (the background
    thread) writes the file. max_ms 0: wait as long as it takes; otherwise give up after max_ms milliseconds and
    return 0 - the crash paths must not wait forever for a lock their own thread may be holding. */
-static int lock_take(volatile long *l, u32 max_ms) {
+static int lock_take(volatile long *lock, u32 max_ms) {
     u32 start = 0;
-    for (u32 n = 1; __atomic_exchange_n(l, 1, __ATOMIC_ACQUIRE); n++) {
-        if (n % 64) {
+    for (u32 tries = 1; __atomic_exchange_n(lock, 1, __ATOMIC_ACQUIRE); tries++) {
+        if (tries % 64) {                             /* 63 quick tries, then let other threads run */
             __asm__ volatile("pause");
             continue;
         }
         if (max_ms) {
             u32 now = GetTickCount();
-            if (n == 64) start = now;
+            if (tries == 64) start = now;
             else if (now - start >= max_ms) return 0;
         }
-        Sleep(n < 64 * 64 ? 0 : 1);                   /* let the holder run (1 ms naps once it takes long) */
+        Sleep(tries < 64 * 64 ? 0 : 1);               /* let the holder run (1 ms naps once it takes long) */
     }
     return 1;
 }
-static void lock_give(volatile long *l) {
-    __atomic_store_n(l, 0, __ATOMIC_RELEASE);
+static void lock_give(volatile long *lock) {
+    __atomic_store_n(lock, 0, __ATOMIC_RELEASE);
 }
 
 /* ---------------------------------------------------------------- log */
@@ -84,6 +84,7 @@ static volatile u8 g_log_dirty;                       /* the background thread h
 static volatile u8 g_background_running;
 static volatile u32 g_log_lock_ms;                    /* the crash log's limit on waiting for the lock (0: no limit) */
 
+/* adds n characters; text that does not fit any more is dropped */
 static void log_add(const char *s, u32 n) {
     int locked = lock_take(&g_log_lock, g_log_lock_ms);
     u32 len = g_log_len;
@@ -183,9 +184,9 @@ static int file_fnv1a(const char *path, u32 *size, u32 *hash) {
                            0x80 /* FILE_ATTRIBUTE_NORMAL */, 0);
     if (f == (HANDLE)(long)-1) return 0;
     static u8 buffer[0x10000];
-    u32 h = 2166136261u, n = 0, got = 0;
+    u32 h = 2166136261u, n = 0, got = 0;              /* FNV-1a's start value */
     while (ReadFile(f, buffer, sizeof buffer, &got, 0) && got) {
-        for (u32 i = 0; i < got; i++) h = (h ^ buffer[i]) * 16777619u;
+        for (u32 i = 0; i < got; i++) h = (h ^ buffer[i]) * 16777619u;   /* and its prime */
         n += got;
     }
     CloseHandle(f);
@@ -245,7 +246,8 @@ int file_changed(const char *path, file_stamp *s) {
         now[2] = data[8];                             /* nFileSizeLow, nFileSizeHigh */
         now[3] = data[7];
     }
-    if (s->known && s->written_lo == now[0] && s->written_hi == now[1] && s->size_lo == now[2] && s->size_hi == now[3])
+    if (s->known && s->written_lo == now[0] && s->written_hi == now[1] && s->size_lo == now[2] &&
+        s->size_hi == now[3])
         return 0;
     s->written_lo = now[0];
     s->written_hi = now[1];
@@ -428,7 +430,7 @@ static long __stdcall on_exception(void *info) {
         }
         return 0;
     }
-    if (++g_crash_count > 6) return 0;
+    if (++g_crash_count > 6) return 0;                /* a crash that repeats does not fill the log */
     g_log_lock_ms = 100;                              /* never wait forever: this thread may hold the lock already */
     log_text("\r\nEXCEPTION ");
     log_hex(code);
@@ -456,7 +458,7 @@ static long __stdcall on_exception(void *info) {
     u32 stack_top;
     __asm__("movl %%fs:4, %0" : "=r"(stack_top));     /* TEB StackBase: never read past it */
     u32 words = sp && (u32)sp < stack_top ? (stack_top - (u32)sp) / 4 : 0;
-    if (words > 384) words = 384;
+    if (words > 384) words = 384;                     /* looks at the nearest 384 stack words, shows up to 40 */
     for (u32 i = 0; i < words && shown < 40; i++) {
         u32 v = sp[i];
         if ((v >= (u32)g_exe_base && v < (u32)g_exe_base + g_exe_size) || shadows_owns(v) ||
@@ -480,8 +482,8 @@ static long __stdcall on_exception(void *info) {
 static u8 g_shadows_on, g_definition_on, g_stipple_feature_on, g_msaa_on;
 
 /* Starts every feature that is on: the composite first (MSAA draws its edge blend there), the stipple before MSAA
-   (both stand in front of the wrapper's SetRenderTarget; MSAA has to be the outer one). The mod needs FusionFix (its shaders are FusionFix's, changed), so it does nothing
-   without it. */
+   (both stand in front of the wrapper's SetRenderTarget; MSAA has to be the outer one). The mod needs FusionFix
+   (its shaders are FusionFix's, changed), so it does nothing without it. */
 static void start(void) {
     if (!GetModuleHandleA(FUSIONFIX_ASI)) {
         log_text("FusionFix (" FUSIONFIX_ASI ") is not loaded - the mod is inactive and changes nothing\r\n");
@@ -491,7 +493,8 @@ static void start(void) {
     find_pointer_probes();
     AddVectoredExceptionHandler(1, on_exception);
     find_fusionfix();
-    if (g_definition_on || g_msaa_on) {               /* MSAA's edge blend is drawn by the Definition folder's composite */
+    /* MSAA's edge blend is drawn by the Definition folder's composite */
+    if (g_definition_on || g_msaa_on) {
         log_text("[definition]\r\n");
         if (!definition_init()) log_text("definition: NOT installed - FusionFix's Definition runs unchanged\r\n");
     }
@@ -537,6 +540,8 @@ static int any_feature_enabled(void) {
    The call is put back as it was before WinMain runs. */
 #define CRT_WINMAIN_CALL 0xdf932d
 #define WINMAIN          0x401290
+#define EXE_TIMESTAMP    0x63D3E735                   /* the 1.2.0.59 Steam exe's (PE header TimeDateStamp) */
+#define EXE_PREFERRED_BASE 0x400000                   /* where disassemblers show the exe (core.h) */
 typedef int (__stdcall *fn_winmain)(HANDLE, HANDLE, char *, int);
 static int __stdcall start_before_winmain(HANDLE instance, HANDLE previous, char *command_line, int show) {
     patch_call(CRT_WINMAIN_CALL, (void *)CE(WINMAIN));
@@ -563,8 +568,8 @@ BOOL __stdcall DllMain(HANDLE self, u32 reason, void *reserved) {
     log_text(GR_NAME " " GR_VERSION " (the Xbox 360's MSAA and other restored graphics, for 1.2.0.59)\r\n");
 
     u8 *exe = (u8 *)GetModuleHandleA(0);
-    u32 ts = *(u32 *)(exe + *(u32 *)(exe + 0x3c) + 8);   /* PE TimeDateStamp */
-    if (ts != 0x63D3E735) {
+    u32 timestamp = *(u32 *)(exe + *(u32 *)(exe + 0x3c) + 8);   /* PE header -> TimeDateStamp */
+    if (timestamp != EXE_TIMESTAMP) {
         log_text("not GTA IV 1.2.0.59 (Steam) - inactive\r\n");
         log_flush();
         return 1;
@@ -576,7 +581,7 @@ BOOL __stdcall DllMain(HANDLE self, u32 reason, void *reserved) {
         log_flush();
         return 1;
     }
-    g_ce_delta = (u32)exe - 0x400000;
+    g_ce_delta = (u32)exe - EXE_PREFERRED_BASE;
     g_exe_base = exe;
     g_exe_size = module_size(exe);
     g_plugin_base = self;

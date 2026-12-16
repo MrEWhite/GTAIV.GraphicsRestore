@@ -22,6 +22,7 @@ u8 *g_old_code;
 static u8 *g_old_pool;
 u8 *g_old_data;
 
+/* our copy of the 1.0.4.0 shadow variable at the 1.0.4.0 address 'old'; 0 if it is not one of them */
 u8 *old_global(u32 old) {
     for (u32 i = 0; i < sizeof tp_priv_ranges / sizeof *tp_priv_ranges; i++)
         if (old >= tp_priv_ranges[i].lo && old < tp_priv_ranges[i].hi)
@@ -68,7 +69,7 @@ __attribute__((naked, used)) void tp_facet_old(void) {
 }
 
 /* EndPass (1.0.4.0 416dc0 = 1.2.0.59 42eb40) and BeginPass (416d80 = 42eb00) for the transplanted code. 1.2.0.59's
-   EndPass reads the current pass ([17f58e4]) without checking it, and it was found null once (crash 2026-12-13).
+   EndPass reads the current pass ([17f58e4]) without checking it, and it was found null once (in a crash log).
    With no current pass (or technique) there is nothing to end (or begin), so the call is skipped and counted;
    the status line reports the counts. */
 u32 g_ce_end_pass, g_ce_begin_pass, g_ce_current_pass, g_ce_current_technique;

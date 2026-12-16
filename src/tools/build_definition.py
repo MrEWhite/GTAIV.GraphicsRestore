@@ -2,6 +2,7 @@
 smoothing put back into the composite passes FusionFix rewrote, its sample spacing scaled with the screen height.
 
 Usage: python build_definition.py <FusionFix rage_postfx.fxc> <output rage_postfx.fxc>
+       python build_definition.py --pass <output stipple_pass_code.h>
 
 What is inserted (right after the composite's first read of the scene, "texld r3, v0, s2", so FusionFix's motion
 blur and everything after it run on the result, as 1.2.0.59's motion blur ran on its filtered colour):
@@ -34,7 +35,8 @@ c150-c197):
   c150 + slot             the static blur's tap D reads, as below; c197 (K >= 2, K = 3, on, 0) for them
   c160 + 9 * tap + slot   (x offset in texels, y offset in texels, weight, 0); slot 0: always; slots 1-3 (K >= 2):
                           read only when c196.x != 0; slots 4-8 (K = 3): only when c196.y != 0
-  c196                    (K >= 2, K = 3, on, 0) for the stipple smoothing
+  c196                    (K >= 2, K = 3, on, on in the pass) for the stipple smoothing: z switches it in the
+                          composite, w in the pass of its own (pass_program), never both
   c223.z                  FusionFix's Definition setting (from FusionFix: 1 On, the whole block is skipped)
   c106                    the game's dofBlur (FusionFix's own depth of field is handed zeros, see below)
   c107                    (on, K >= 2, K = 3, outliers too) for the depth of field: w = 1 when its taps are not
@@ -93,6 +95,8 @@ OURS = ([f'c{n}' for n in list(range(CENTRE_BASE, 148)) + list(range(STATIC_BASE
 
 
 def tap_lines(t):
+    """tap t of the stipple smoothing into its register: its 1, 4 or 9 weighted reads (c160 + 9 * t + slot), around
+    the position in r16"""
     acc = TAP_REG[t]
     c = lambda slot: f'c{BASE + 9 * t + slot}'  # noqa: E731
     out = [f'mad r24.xy, c76, {c(0)}, r16',
@@ -267,16 +271,11 @@ def edge_lines():
     return out
 
 
-def block():
-    out = ['mov r24.zw, c1.x',                      # the read position's unused components, set once
-           'mov r18.xyz, r3',                       # the pixel without the static blur
-           'mov r31.xyz, r3', 'mov r29.x, -c2.y',   # not an outlier (no test made)
-           ] + edge_lines() + [
-           f'if_eq {DEFINITION}, c1.x',             # Definition Off (FusionFix's setting)
-           f'if_ne {STATIC_CONTROL}.z, c1.x']
-    out += static_lines()
-    out += ['endif',
-            f'if_ne {CONTROL}.z, c1.x']
+def stipple_lines(switch):
+    """1.2.0.59's stipple smoothing of the pixel in r3, when c196.<switch> is not 0: r29.x >= 0 for an outlier (the
+    pixel's brightness stands out from the taps' mean more than the taps differ among themselves) and r31 the taps'
+    average, in 1.2.0.59's order. The composite's switch is c196.z; the pass's (pass_program) c196.w."""
+    out = [f'if_ne {CONTROL}.{switch}, c1.x']
     out += centre_lines()
     for t in range(4):
         out += tap_lines(t)
@@ -290,14 +289,67 @@ def block():
         'mad r29.x, r29.x, r29.x, -r29.z',          # >= 0: outlier
         'mul r31.xyz, r21, c2.x', 'mad r31.xyz, r22, c2.x, r31', 'mad r31.xyz, r23, c2.x, r31',
         'mad r31.xyz, r27, c2.x, r31',              # the 4-tap average, in 1.2.0.59's order
-        'endif',
-        'endif',
-        'cmp r3.xyz, r29.x, r31, r18']              # outlier: the average; otherwise the (statically blurred) pixel
+        'endif']
+    return out
+
+
+def pass_program():
+    """The stipple smoothing as a pass of its own (definition/stipple_pass.c draws it in place of FusionFix's stipple
+    filter, in FusionFix's pass before the composite): the same test and the same reads as in the composite, on
+    the scene FusionFix hands its filter (s2), with the composite's constants; switch c196.w, and only with
+    Definition Off (c223.z = 0) - otherwise the pixel as it is. Output alpha 1, as FusionFix's filter."""
+    out = ['ps_3_0'] + list(NEEDED_DEFS) + ['dcl_texcoord v0.xy', 'dcl_2d s2']
+    out += ['texld r3, v0, s2',                     # the pixel
+            'mov r24.zw, c1.x',                     # the read position's unused components, set once
+            'mov r31.xyz, r3', 'mov r29.x, -c2.y',  # not an outlier (no test made)
+            f'if_eq {DEFINITION}, c1.x']            # Definition Off (FusionFix's setting)
+    out += stipple_lines('w')
+    out += ['endif',
+            'cmp oC0.xyz, r29.x, r31, r3',          # outlier: the average; otherwise the pixel
+            'mov oC0.w, c2.y']
+    return out
+
+
+def write_pass_header(path):
+    """pass_program() assembled, as the C array definition/stipple_pass_code.h; returns its instruction count"""
+    import struct
+    lines = pass_program()
+    tokens = [0xffff0300]
+    for l in lines[1:]:
+        tokens += asm(l)
+    tokens.append(0x0000ffff)
+    blob = struct.pack('<%dI' % len(tokens), *tokens)
+    assert [x.strip() for x in disasm(blob, 'ps')] == lines, 'round trip'
+    with open(path, 'w', newline='\n') as o:
+        o.write('/* Generated by tools/build_definition.py --pass: the stipple smoothing as a pass of its own (ps_3_0, %d\n'
+                '   instructions; its text is pass_program() there). Not to be edited by hand. */\n' % (len(lines) - 1))
+        o.write('static const u32 g_stipple_pass_code[%d] = {' % len(tokens))
+        for i, t in enumerate(tokens):
+            o.write(('\n    ' if i % 8 == 0 else ' ') + '0x%08x,' % t)
+        o.write('\n};\n')
+    return len(lines) - 1
+
+
+def block():
+    """everything put into a composite program, right after it reads the pixel (r3)"""
+    out = ['mov r24.zw, c1.x',                      # the read position's unused components, set once
+           'mov r18.xyz, r3',                       # the pixel without the static blur
+           'mov r31.xyz, r3', 'mov r29.x, -c2.y',   # not an outlier (no test made)
+           ] + edge_lines() + [
+           f'if_eq {DEFINITION}, c1.x',             # Definition Off (FusionFix's setting)
+           f'if_ne {STATIC_CONTROL}.z, c1.x']
+    out += static_lines()
+    out.append('endif')
+    out += stipple_lines('z')
+    out += ['endif',
+            'cmp r3.xyz, r29.x, r31, r18']          # outlier: the average; otherwise the (statically blurred) pixel
     out += dof_lines()                              # then the depth of field (FusionFix's menu, not Definition)
     return out
 
 
 def patch_program(code):
+    """one composite program with block() put in; checks first that the program uses none of the registers and
+    constants the block needs, and afterwards that the result disassembles to exactly the intended text"""
     c = sunpatch.Code(code)
     lines = c.lines
     for d in NEEDED_DEFS:
@@ -328,6 +380,7 @@ def patch_program(code):
 
 
 def build(src, dst):
+    """FusionFix's rage_postfx.fxc (src) with every composite program patched, written to dst"""
     data = open(src, 'rb').read()
     shaders, rest = parse_fxc(data)
     assert wd_transplant.write_container(shaders, rest) == data
@@ -343,5 +396,8 @@ def build(src, dst):
 
 
 if __name__ == '__main__':
+    if sys.argv[1] == '--pass':                     # build_definition.py --pass <stipple_pass_code.h>
+        print('pass: %d instructions' % write_pass_header(sys.argv[2]))
+        sys.exit(0)
     for r in build(sys.argv[1], sys.argv[2]):
         print('ps%d: %d instructions added, %d bytes' % r)

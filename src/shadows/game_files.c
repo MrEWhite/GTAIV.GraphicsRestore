@@ -59,8 +59,8 @@ void check_shadow_files(int enabled) {
                        : "the files of the mod's Shadows folder are in the game's update folder (for FusionFix "
                          "5.1.2)\r\n");
         if (g_ff_newer && !n_dev) {
-            log_text("the Shadows folder: files for FusionFix 5.1.2 with a newer FusionFix - copy the Shadows folder's "
-                     "\"FusionFix dev\" update folder instead\r\n");
+            log_text("the Shadows folder: files for FusionFix 5.1.2 with a newer FusionFix - copy the Shadows "
+                     "folder's \"FusionFix dev\" update folder instead\r\n");
         } else if (!g_ff_newer && n_dev) {
             log_text("the Shadows folder: files for FusionFix's dev builds with FusionFix 5.x - copy the Shadows "
                      "folder's \"FusionFix 5.1.2\" update folder instead\r\n");

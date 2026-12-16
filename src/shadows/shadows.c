@@ -101,7 +101,8 @@ static void init_sun(void) {
 }
 
 void shadows_per_frame(void) {
-    u32 frame = *(volatile u32 *)CE(0x1173604);       /* CTimer frame counter (8d0f82 adds 1 once per CTimer::Update) */
+    /* CTimer frame counter (8d0f82 adds 1 once per CTimer::Update) */
+    u32 frame = *(volatile u32 *)CE(0x1173604);
     if (frame == g_last_frame) return;
     g_last_frame = frame;
     if (!g_sun_initialised) {                         /* the first frame */

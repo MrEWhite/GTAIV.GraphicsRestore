@@ -43,8 +43,10 @@ typedef struct { u64 size, alignment; u32 memoryTypeBits; } VkMemoryRequirements
 typedef struct { u32 sType; const void *pNext; u64 allocationSize; u32 memoryTypeIndex; } VkMemoryAllocateInfo;
 typedef struct { u32 propertyFlags, heapIndex; } VkMemoryType;
 typedef struct { u64 size; u32 flags; } VkMemoryHeap;
-typedef struct { u32 memoryTypeCount; VkMemoryType memoryTypes[32]; u32 memoryHeapCount; VkMemoryHeap memoryHeaps[16]; }
-    VkPhysicalDeviceMemoryProperties;
+typedef struct {
+    u32 memoryTypeCount; VkMemoryType memoryTypes[32];
+    u32 memoryHeapCount; VkMemoryHeap memoryHeaps[16];
+} VkPhysicalDeviceMemoryProperties;
 typedef struct {
     u32 sType; const void *pNext; u32 flags; VkImage image; u32 viewType, format, r, g, b, a;
     VkImageSubresourceRange range;
@@ -53,16 +55,18 @@ typedef struct { u32 sType; const void *pNext; u32 flags; unsigned long codeSize
     VkShaderModuleCreateInfo;
 typedef struct { u32 binding, descriptorType, descriptorCount, stageFlags; const void *pImmutableSamplers; }
     VkDescriptorSetLayoutBinding;
-typedef struct { u32 sType; const void *pNext; u32 flags, bindingCount; const VkDescriptorSetLayoutBinding *pBindings; }
-    VkDescriptorSetLayoutCreateInfo;
+typedef struct {
+    u32 sType; const void *pNext; u32 flags, bindingCount; const VkDescriptorSetLayoutBinding *pBindings;
+} VkDescriptorSetLayoutCreateInfo;
 typedef struct { u32 stageFlags, offset, size; } VkPushConstantRange;
 typedef struct {
     u32 sType; const void *pNext; u32 flags, setLayoutCount; const VkDescriptorSetLayout *pSetLayouts;
     u32 pushConstantRangeCount; const VkPushConstantRange *pPushConstantRanges;
 } VkPipelineLayoutCreateInfo;
 typedef struct { u32 type, descriptorCount; } VkDescriptorPoolSize;
-typedef struct { u32 sType; const void *pNext; u32 flags, maxSets, poolSizeCount; const VkDescriptorPoolSize *pPoolSizes; }
-    VkDescriptorPoolCreateInfo;
+typedef struct {
+    u32 sType; const void *pNext; u32 flags, maxSets, poolSizeCount; const VkDescriptorPoolSize *pPoolSizes;
+} VkDescriptorPoolCreateInfo;
 typedef struct {
     u32 sType; const void *pNext; VkDescriptorPool descriptorPool; u32 descriptorSetCount;
     const VkDescriptorSetLayout *pSetLayouts;
@@ -120,8 +124,11 @@ typedef struct {
     u32 sType; const void *pNext; u32 srcAccessMask, dstAccessMask, oldLayout, newLayout, srcQueueFamilyIndex,
     dstQueueFamilyIndex; VkImage image; VkImageSubresourceRange range;
 } VkImageMemoryBarrier;
-typedef struct { VkImageSubresourceLayers src; i32 sx, sy, sz; VkImageSubresourceLayers dst; i32 dx, dy, dz; u32 w, h, d; }
-    VkImageCopy;
+typedef struct {
+    VkImageSubresourceLayers src; i32 sx, sy, sz;
+    VkImageSubresourceLayers dst; i32 dx, dy, dz;
+    u32 w, h, d;
+} VkImageCopy;
 typedef struct {
     u32 sType; const void *pNext; VkImageView imageView; u32 imageLayout, resolveMode; VkImageView resolveImageView;
     u32 resolveImageLayout, loadOp, storeOp; u32 clearValue[4];
@@ -138,7 +145,36 @@ typedef struct {
     const void *pSignalSemaphores;
 } VkSubmitInfo;
 
-/* values */
+/* VkStructureType: what each structure says it is, in its sType */
+enum {
+    STYPE_SUBMIT_INFO = 4,
+    STYPE_MEMORY_ALLOCATE_INFO = 5,
+    STYPE_IMAGE_CREATE_INFO = 14,
+    STYPE_IMAGE_VIEW_CREATE_INFO = 15,
+    STYPE_SHADER_MODULE_CREATE_INFO = 16,
+    STYPE_PIPELINE_SHADER_STAGE_CREATE_INFO = 18,
+    STYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO = 19,
+    STYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO = 20,
+    STYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO = 22,
+    STYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO = 23,
+    STYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO = 24,
+    STYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO = 26,
+    STYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO = 27,
+    STYPE_GRAPHICS_PIPELINE_CREATE_INFO = 28,
+    STYPE_PIPELINE_LAYOUT_CREATE_INFO = 30,
+    STYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO = 32,
+    STYPE_DESCRIPTOR_POOL_CREATE_INFO = 33,
+    STYPE_DESCRIPTOR_SET_ALLOCATE_INFO = 34,
+    STYPE_WRITE_DESCRIPTOR_SET = 35,
+    STYPE_COMMAND_POOL_CREATE_INFO = 39,
+    STYPE_COMMAND_BUFFER_ALLOCATE_INFO = 40,
+    STYPE_COMMAND_BUFFER_BEGIN_INFO = 42,
+    STYPE_IMAGE_MEMORY_BARRIER = 45,
+    STYPE_RENDERING_INFO = 1000044000,
+    STYPE_RENDERING_ATTACHMENT_INFO = 1000044001,
+    STYPE_PIPELINE_RENDERING_CREATE_INFO = 1000044002,
+};
+/* other values: image layouts, aspects, pipeline stages, access masks */
 #define LAYOUT_UNDEFINED 0
 #define LAYOUT_COLOR_ATTACHMENT 2
 #define LAYOUT_DEPTH_STENCIL_ATTACHMENT 3
@@ -160,13 +196,18 @@ typedef struct {
 #define ACCESS_MEMORY_READ 0x8000
 #define ACCESS_MEMORY_WRITE 0x10000
 #define QUEUE_FAMILY_IGNORED 0xffffffffu
+#define SHADER_STAGE_VERTEX 0x1
+#define SHADER_STAGE_FRAGMENT 0x10
+#define DESCRIPTOR_SAMPLED_IMAGE 2
+#define BIND_POINT_GRAPHICS 0
 
 /* ---------------------------------------------------------------- functions */
 typedef i32 (VKR_API *PFN_create)(VkDevice, const void *, const void *, u64 *);
 typedef void (VKR_API *PFN_destroy)(VkDevice, u64, const void *);
 typedef void (VKR_API *PFN_mem_req)(VkDevice, VkImage, VkMemoryRequirements *);
 typedef i32 (VKR_API *PFN_bind)(VkDevice, VkImage, VkDeviceMemory, u64);
-typedef i32 (VKR_API *PFN_pipelines)(VkDevice, u64, u32, const VkGraphicsPipelineCreateInfo *, const void *, VkPipeline *);
+typedef i32 (VKR_API *PFN_pipelines)(VkDevice, u64, u32, const VkGraphicsPipelineCreateInfo *, const void *,
+                                     VkPipeline *);
 typedef i32 (VKR_API *PFN_alloc_sets)(VkDevice, const VkDescriptorSetAllocateInfo *, VkDescriptorSet *);
 typedef void (VKR_API *PFN_update_sets)(VkDevice, u32, const VkWriteDescriptorSet *, u32, const void *);
 typedef i32 (VKR_API *PFN_alloc_cbs)(VkDevice, const VkCommandBufferAllocateInfo *, VkCommandBuffer *);
@@ -188,6 +229,7 @@ typedef i32 (VKR_API *PFN_submit)(VkQueue, u32, const VkSubmitInfo *, VkFence);
 typedef void (VKR_API *PFN_mem_props)(VkPhysicalDevice, VkPhysicalDeviceMemoryProperties *);
 typedef void (VKR_API *PFN_free_cbs)(VkDevice, VkCommandPool, u32, const VkCommandBuffer *);
 
+/* a resolve pass: everything made for one set of targets */
 struct vkr {
     VkDevice dev;
     vkr_targets t;
@@ -203,7 +245,7 @@ struct vkr {
     VkDescriptorSet set;
     VkCommandPool cmd_pool;
     VkCommandBuffer cmd;
-    u64 memory;
+    u64 memory;                                       /* bytes of video memory of the four images */
     PFN_destroy destroy_image, free_memory, destroy_view, destroy_module, destroy_set_layout, destroy_layout,
         destroy_pipeline, destroy_pool, destroy_cmd_pool;
     PFN_submit submit;
@@ -212,6 +254,8 @@ struct vkr {
 static vkr g_vkr;                                     /* one at a time */
 static int g_vkr_used;
 
+/* a device function by its name, into a variable; without it the pass cannot be made
+   (gdpa: vkGetDeviceProcAddr, got in vkr_create through gipa, vkGetInstanceProcAddr) */
 #define LOAD(var, type, name)                                                                                      \
     type var = (type)gdpa(dev, name);                                                                              \
     if (!var) {                                                                                                    \
@@ -219,10 +263,11 @@ static int g_vkr_used;
         goto fail;                                                                                                 \
     }
 
+/* a barrier that takes an image from one layout to another; src and dst: the accesses before and after it */
 static VkImageMemoryBarrier barrier(VkImage image, u32 aspect, u32 old_layout, u32 new_layout, u32 src, u32 dst) {
     VkImageMemoryBarrier b;
     memset(&b, 0, sizeof b);
-    b.sType = 45;
+    b.sType = STYPE_IMAGE_MEMORY_BARRIER;
     b.srcAccessMask = src;
     b.dstAccessMask = dst;
     b.oldLayout = old_layout;
@@ -319,7 +364,7 @@ vkr *vkr_create(void *instance, void *physical_device, void *device, u32 queue_f
     for (u32 k = 0; k < 4; k++) {
         VkImageCreateInfo ci;
         memset(&ci, 0, sizeof ci);
-        ci.sType = 14;
+        ci.sType = STYPE_IMAGE_CREATE_INFO;
         ci.imageType = 1;                             /* 2D */
         ci.format = t->ms[k].format;
         ci.w = t->width;
@@ -337,16 +382,17 @@ vkr *vkr_create(void *instance, void *physical_device, void *device, u32 queue_f
         }
         VkMemoryRequirements req;
         mem_req(dev, r->own[k], &req);
-        u32 type = 32;
+        u32 type = 32;                                /* the first memory type that will do (32: none) */
         for (u32 i = 0; i < props.memoryTypeCount && type == 32; i++)
-            if ((req.memoryTypeBits & (1u << i)) && (props.memoryTypes[i].propertyFlags & 1)) type = i;
+            if ((req.memoryTypeBits & (1u << i)) && (props.memoryTypes[i].propertyFlags & 1 /* device-local */))
+                type = i;
         if (type == 32) {
             *why = "no device-local memory type for the 2x copies";
             goto fail;
         }
         VkMemoryAllocateInfo ai;
         memset(&ai, 0, sizeof ai);
-        ai.sType = 5;
+        ai.sType = STYPE_MEMORY_ALLOCATE_INFO;
         ai.allocationSize = req.size;
         ai.memoryTypeIndex = type;
         if (alloc_mem(dev, &ai, 0, &r->mem[k])) {
@@ -364,8 +410,8 @@ vkr *vkr_create(void *instance, void *physical_device, void *device, u32 queue_f
     {
         VkImageViewCreateInfo vi;
         memset(&vi, 0, sizeof vi);
-        vi.sType = 15;
-        vi.viewType = 1;
+        vi.sType = STYPE_IMAGE_VIEW_CREATE_INFO;
+        vi.viewType = 1;                              /* 2D */
         vi.range.levels = 1;
         vi.range.layers = 1;
         for (u32 k = 0; k < 4; k++) {
@@ -390,7 +436,7 @@ vkr *vkr_create(void *instance, void *physical_device, void *device, u32 queue_f
     {
         VkShaderModuleCreateInfo mi;
         memset(&mi, 0, sizeof mi);
-        mi.sType = 16;
+        mi.sType = STYPE_SHADER_MODULE_CREATE_INFO;
         mi.codeSize = sizeof g_spv_vertex;
         mi.pCode = g_spv_vertex;
         if (create_module(dev, &mi, 0, &r->vs)) {
@@ -407,23 +453,24 @@ vkr *vkr_create(void *instance, void *physical_device, void *device, u32 queue_f
         memset(bindings, 0, sizeof bindings);
         for (u32 k = 0; k < 4; k++) {
             bindings[k].binding = k;
-            bindings[k].descriptorType = 2;           /* sampled image */
+            bindings[k].descriptorType = DESCRIPTOR_SAMPLED_IMAGE;
             bindings[k].descriptorCount = 1;
-            bindings[k].stageFlags = 0x10;            /* fragment */
+            bindings[k].stageFlags = SHADER_STAGE_FRAGMENT;
         }
         VkDescriptorSetLayoutCreateInfo li;
         memset(&li, 0, sizeof li);
-        li.sType = 32;
+        li.sType = STYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
         li.bindingCount = 4;
         li.pBindings = bindings;
         if (create_set_layout(dev, &li, 0, &r->set_layout)) {
             *why = "vkCreateDescriptorSetLayout failed";
             goto fail;
         }
-        VkPushConstantRange pcr = {0x10, 0, 12};      /* fragment: the last texel (x, y), the band's first row */
+        /* the fragment shader's three numbers: the last texel (x, y), the band's first row */
+        VkPushConstantRange pcr = {SHADER_STAGE_FRAGMENT, 0, 12};
         VkPipelineLayoutCreateInfo pli;
         memset(&pli, 0, sizeof pli);
-        pli.sType = 30;
+        pli.sType = STYPE_PIPELINE_LAYOUT_CREATE_INFO;
         pli.setLayoutCount = 1;
         pli.pSetLayouts = &r->set_layout;
         pli.pushConstantRangeCount = 1;
@@ -432,10 +479,10 @@ vkr *vkr_create(void *instance, void *physical_device, void *device, u32 queue_f
             *why = "vkCreatePipelineLayout failed";
             goto fail;
         }
-        VkDescriptorPoolSize ps = {2, 4};
+        VkDescriptorPoolSize ps = {DESCRIPTOR_SAMPLED_IMAGE, 4};
         VkDescriptorPoolCreateInfo dpi;
         memset(&dpi, 0, sizeof dpi);
-        dpi.sType = 33;
+        dpi.sType = STYPE_DESCRIPTOR_POOL_CREATE_INFO;
         dpi.maxSets = 1;
         dpi.poolSizeCount = 1;
         dpi.pPoolSizes = &ps;
@@ -445,7 +492,7 @@ vkr *vkr_create(void *instance, void *physical_device, void *device, u32 queue_f
         }
         VkDescriptorSetAllocateInfo dai;
         memset(&dai, 0, sizeof dai);
-        dai.sType = 34;
+        dai.sType = STYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
         dai.descriptorPool = r->pool;
         dai.descriptorSetCount = 1;
         dai.pSetLayouts = &r->set_layout;
@@ -460,67 +507,67 @@ vkr *vkr_create(void *instance, void *physical_device, void *device, u32 queue_f
         for (u32 k = 0; k < 4; k++) {
             ii[k].imageView = r->own_view[k];
             ii[k].imageLayout = LAYOUT_SHADER_READ;
-            w[k].sType = 35;
+            w[k].sType = STYPE_WRITE_DESCRIPTOR_SET;
             w[k].dstSet = r->set;
             w[k].dstBinding = k;
             w[k].descriptorCount = 1;
-            w[k].descriptorType = 2;
+            w[k].descriptorType = DESCRIPTOR_SAMPLED_IMAGE;
             w[k].pImageInfo = &ii[k];
         }
         update_sets(dev, 4, w, 0, 0);
 
         VkPipelineShaderStageCreateInfo st[2];
         memset(st, 0, sizeof st);
-        st[0].sType = st[1].sType = 18;
-        st[0].stage = 1;
+        st[0].sType = st[1].sType = STYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        st[0].stage = SHADER_STAGE_VERTEX;
         st[0].module = r->vs;
         st[0].pName = "main";
-        st[1].stage = 0x10;
+        st[1].stage = SHADER_STAGE_FRAGMENT;
         st[1].module = r->fs;
         st[1].pName = "main";
         VkPipelineVertexInputStateCreateInfo vis;
         memset(&vis, 0, sizeof vis);
-        vis.sType = 19;
+        vis.sType = STYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
         VkPipelineInputAssemblyStateCreateInfo ia;
         memset(&ia, 0, sizeof ia);
-        ia.sType = 20;
+        ia.sType = STYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
         ia.topology = 3;                              /* triangle list */
         VkPipelineViewportStateCreateInfo vps;
         memset(&vps, 0, sizeof vps);
-        vps.sType = 22;
+        vps.sType = STYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
         vps.viewportCount = 1;
         vps.scissorCount = 1;
         VkPipelineRasterizationStateCreateInfo rs;
         memset(&rs, 0, sizeof rs);
-        rs.sType = 23;
+        rs.sType = STYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
         rs.lineWidth = 1.0f;
         VkPipelineMultisampleStateCreateInfo ms;
         memset(&ms, 0, sizeof ms);
-        ms.sType = 24;
+        ms.sType = STYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
         ms.rasterizationSamples = 1;
         VkPipelineColorBlendAttachmentState ba[4];
         memset(ba, 0, sizeof ba);
-        for (u32 k = 0; k < 4; k++) ba[k].colorWriteMask = 0xf;
+        for (u32 k = 0; k < 4; k++) ba[k].colorWriteMask = 0xf;   /* red, green, blue, alpha */
         VkPipelineColorBlendStateCreateInfo cb;
         memset(&cb, 0, sizeof cb);
-        cb.sType = 26;
+        cb.sType = STYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
         cb.attachmentCount = 4;
         cb.pAttachments = ba;
         u32 dyn[2] = {0, 1};                          /* viewport, scissor */
         VkPipelineDynamicStateCreateInfo ds;
         memset(&ds, 0, sizeof ds);
-        ds.sType = 27;
+        ds.sType = STYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
         ds.dynamicStateCount = 2;
         ds.pDynamicStates = dyn;
         u32 formats[4] = {t->dst[0].format, t->dst[1].format, t->dst[2].format, t->dst[3].format};
         VkPipelineRenderingCreateInfo pri;
         memset(&pri, 0, sizeof pri);
-        pri.sType = 1000044002;
+        pri.sType = STYPE_PIPELINE_RENDERING_CREATE_INFO;
         pri.colorAttachmentCount = 4;
         pri.pColorAttachmentFormats = formats;
         VkGraphicsPipelineCreateInfo gp;
         memset(&gp, 0, sizeof gp);
-        gp.sType = 28;
+        gp.sType = STYPE_GRAPHICS_PIPELINE_CREATE_INFO;
         gp.pNext = &pri;
         gp.stageCount = 2;
         gp.pStages = st;
@@ -543,7 +590,7 @@ vkr *vkr_create(void *instance, void *physical_device, void *device, u32 queue_f
     {
         VkCommandPoolCreateInfo cpi;
         memset(&cpi, 0, sizeof cpi);
-        cpi.sType = 39;
+        cpi.sType = STYPE_COMMAND_POOL_CREATE_INFO;
         cpi.queueFamilyIndex = queue_family;
         if (create_cmd_pool(dev, &cpi, 0, &r->cmd_pool)) {
             *why = "vkCreateCommandPool failed";
@@ -551,9 +598,9 @@ vkr *vkr_create(void *instance, void *physical_device, void *device, u32 queue_f
         }
         VkCommandBufferAllocateInfo cai;
         memset(&cai, 0, sizeof cai);
-        cai.sType = 40;
+        cai.sType = STYPE_COMMAND_BUFFER_ALLOCATE_INFO;
         cai.commandPool = r->cmd_pool;
-        cai.level = 0;
+        cai.level = 0;                                /* primary */
         cai.commandBufferCount = 1;
         if (alloc_cbs(dev, &cai, &r->cmd)) {
             *why = "vkAllocateCommandBuffers failed";
@@ -561,7 +608,7 @@ vkr *vkr_create(void *instance, void *physical_device, void *device, u32 queue_f
         }
         VkCommandBufferBeginInfo bi;
         memset(&bi, 0, sizeof bi);
-        bi.sType = 42;
+        bi.sType = STYPE_COMMAND_BUFFER_BEGIN_INFO;
         bi.flags = 4;                                 /* simultaneous use */
         if (begin(r->cmd, &bi)) {
             *why = "vkBeginCommandBuffer failed";
@@ -589,7 +636,7 @@ vkr *vkr_create(void *instance, void *physical_device, void *device, u32 queue_f
         /* 2: depth and stencil, sample 0 (a rendering with nothing drawn, only its resolve) */
         VkRenderingAttachmentInfo da;
         memset(&da, 0, sizeof da);
-        da.sType = 1000044001;
+        da.sType = STYPE_RENDERING_ATTACHMENT_INFO;
         da.imageView = r->ms_depth_view;
         da.imageLayout = LAYOUT_DEPTH_STENCIL_ATTACHMENT;
         da.resolveMode = 1;                           /* sample zero */
@@ -599,7 +646,7 @@ vkr *vkr_create(void *instance, void *physical_device, void *device, u32 queue_f
         da.storeOp = 0;                               /* store */
         VkRenderingInfo ri;
         memset(&ri, 0, sizeof ri);
-        ri.sType = 1000044000;
+        ri.sType = STYPE_RENDERING_INFO;
         ri.w = t->width;
         ri.h = t->height;
         ri.layerCount = 1;
@@ -626,11 +673,11 @@ vkr *vkr_create(void *instance, void *physical_device, void *device, u32 queue_f
         VkRenderingAttachmentInfo ca[4];
         memset(ca, 0, sizeof ca);
         for (u32 k = 0; k < 4; k++) {
-            ca[k].sType = 1000044001;
+            ca[k].sType = STYPE_RENDERING_ATTACHMENT_INFO;
             ca[k].imageView = r->dst_view[k];
             ca[k].imageLayout = LAYOUT_COLOR_ATTACHMENT;
             ca[k].loadOp = 2;                         /* don't care (within the band, the rendering's area) */
-            ca[k].storeOp = 0;
+            ca[k].storeOp = 0;                        /* store */
         }
         VkViewport vp = {0.0f, 0.0f, (float)t->width, (float)t->height, 0.0f, 1.0f};
         for (u32 y = 0; y < t->height; y += r->band_height) {
@@ -648,7 +695,7 @@ vkr *vkr_create(void *instance, void *physical_device, void *device, u32 queue_f
                                    ACCESS_TRANSFER_WRITE, ACCESS_SHADER_READ);
             cmd_barrier(c, STAGE_TRANSFER, STAGE_ALL, 0, 0, 0, 0, 0, 3, b);
             memset(&ri, 0, sizeof ri);
-            ri.sType = 1000044000;
+            ri.sType = STYPE_RENDERING_INFO;
             ri.y = (i32)y;
             ri.w = t->width;
             ri.h = rows;
@@ -656,14 +703,14 @@ vkr *vkr_create(void *instance, void *physical_device, void *device, u32 queue_f
             ri.colorAttachmentCount = 4;
             ri.pColorAttachments = ca;
             cmd_begin_rendering(c, &ri);
-            cmd_bind_pipeline(c, 0, r->pipeline);
-            cmd_bind_sets(c, 0, r->layout, 0, 1, &r->set, 0, 0);
+            cmd_bind_pipeline(c, BIND_POINT_GRAPHICS, r->pipeline);
+            cmd_bind_sets(c, BIND_POINT_GRAPHICS, r->layout, 0, 1, &r->set, 0, 0);
             VkRect2D sc = {0, (i32)y, t->width, rows};
             cmd_viewport(c, 0, 1, &vp);
             cmd_scissor(c, 0, 1, &sc);
             i32 constants[3] = {(i32)t->width - 1, (i32)t->height - 1, (i32)y};
-            cmd_push(c, r->layout, 0x10, 0, sizeof constants, constants);
-            cmd_draw(c, 3, 1, 0, 0);
+            cmd_push(c, r->layout, SHADER_STAGE_FRAGMENT, 0, sizeof constants, constants);
+            cmd_draw(c, 3, 1, 0, 0);                  /* one triangle that covers the screen */
             cmd_end_rendering(c);
         }
 
@@ -696,12 +743,13 @@ fail:
 int vkr_submit(vkr *r, void *queue) {
     VkSubmitInfo si;
     memset(&si, 0, sizeof si);
-    si.sType = 4;
+    si.sType = STYPE_SUBMIT_INFO;
     si.commandBufferCount = 1;
     si.pCommandBuffers = &r->cmd;
     return r->submit(queue, 1, &si, 0) == 0;
 }
 
+/* the same image, in the same layout and format */
 static int same_image(const vkr_image *a, const vkr_image *b) {
     return a->image == b->image && a->layout == b->layout && a->format == b->format;
 }

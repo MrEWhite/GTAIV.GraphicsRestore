@@ -29,7 +29,7 @@ typedef struct {
     vkr_u32 width, height;
     vkr_image ms[4];                                   /* the 2x targets the game drew into: RT0-RT3 */
     vkr_image ms_depth;                                /* the 2x depth-stencil */
-    vkr_image dst[4];                                  /* the game's G-buffer textures 0, 1, 2 and the stencil buffer */
+    vkr_image dst[4];                                  /* the game's G-buffer 0, 1, 2 and stencil buffer textures */
     vkr_image dst_depth;                               /* the game's G-buffer depth texture */
 } vkr_targets;
 

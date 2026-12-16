@@ -14,6 +14,7 @@
 /* ---------------------------------------------------------------- slots */
 enum {                                                /* IUnknown: every object */
     COM_QUERY_INTERFACE = 0,
+    COM_ADD_REF = 1,
     COM_RELEASE = 2,
 };
 enum {                                                /* IDirect3DDevice9 */
@@ -35,6 +36,7 @@ enum {                                                /* IDirect3DDevice9 */
     DEV_DRAW_INDEXED_PRIMITIVE = 82,
     DEV_DRAW_PRIMITIVE_UP = 83,
     DEV_DRAW_INDEXED_PRIMITIVE_UP = 84,
+    DEV_CREATE_PIXEL_SHADER = 106,
     DEV_SET_PIXEL_SHADER = 107,
     DEV_GET_PIXEL_SHADER = 108,
     DEV_SET_PIXEL_SHADER_CONSTANT_F = 109,
@@ -102,6 +104,9 @@ typedef long (D3DCALL *d3d_fn_draw_indexed_primitive_up)(void *, u32 type, u32 m
 static inline long com_query_interface(void *object, const void *iid, void **out) {
     return ((long (D3DCALL *)(void *, const void *, void **))VT(object, COM_QUERY_INTERFACE))(object, iid, out);
 }
+static inline u32 com_add_ref(void *object) {
+    return ((u32 (D3DCALL *)(void *))VT(object, COM_ADD_REF))(object);
+}
 static inline u32 com_release(void *object) {
     return ((u32 (D3DCALL *)(void *))VT(object, COM_RELEASE))(object);
 }
@@ -164,13 +169,16 @@ static inline long tex_get_surface_level(void *texture, u32 level, void **surfac
     return ((long (D3DCALL *)(void *, u32, void **))VT(texture, TEX_GET_SURFACE_LEVEL))(texture, level, surface);
 }
 static inline long tex_lock_rect(void *texture, u32 level, d3d_locked_rect *locked) {
-    return ((long (D3DCALL *)(void *, u32, void *, void *, u32))VT(texture, TEX_LOCK_RECT))(texture, level, locked, 0,
-                                                                                         0);
+    return ((long (D3DCALL *)(void *, u32, void *, void *, u32))VT(texture, TEX_LOCK_RECT))(
+        texture, level, locked, 0, 0);
 }
 static inline long tex_unlock_rect(void *texture, u32 level) {
     return ((long (D3DCALL *)(void *, u32))VT(texture, TEX_UNLOCK_RECT))(texture, level);
 }
 
+static inline long dev_create_pixel_shader(void *dev, const u32 *code, void **shader) {
+    return ((long (D3DCALL *)(void *, const u32 *, void **))VT(dev, DEV_CREATE_PIXEL_SHADER))(dev, code, shader);
+}
 /* a shader's code: with data 0, *size becomes its size in bytes */
 static inline long shader_get_function(void *shader, void *data, u32 *size) {
     return ((long (D3DCALL *)(void *, void *, u32 *))VT(shader, SHADER_GET_FUNCTION))(shader, data, size);

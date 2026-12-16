@@ -22,6 +22,7 @@ shadow_settings g_settings = {
     .tree_stipple_1040 = 1,
 };
 
+/* an option of [Shadows] that is on or off */
 static u8 read_option(const char *key, u8 fallback) {
     return GetPrivateProfileIntA("Shadows", key, fallback, g_ini_path) != 0;
 }
@@ -38,7 +39,8 @@ void read_settings(void) {
                  ? "FusionFixShadows = 1: FusionFix's shadow options and improvements apply to the 1.0.4.0 shadows\r\n"
                  : "FusionFixShadows = 0: 1.0.4.0's shadows through and through (FusionFix's shadow options and "
                    "changes left out)\r\n");
-    /* options of A12 and before, now part of FusionFixShadows */
+    /* options of the mod's early versions, now part of FusionFixShadows: said in the log when the ini still has
+       them (-7: a value no one would set, returned when the option is not there) */
     static const char *const former[2] = {"VehiclesCastAtNight", "OccupantsCastShadows"};
     for (u32 i = 0; i < 2; i++)
         if (GetPrivateProfileIntA("Shadows", former[i], -7, g_ini_path) != (u32)-7) {

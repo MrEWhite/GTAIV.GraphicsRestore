@@ -91,7 +91,8 @@ typedef struct {
 #define SAVED_MAX 512
 static saved_state g_saved[SAVED_MAX];
 static u32 g_saved_count;
-static u16 g_saved_slot[KEY_COUNT];                   /* key -> 1 + its index in g_saved; 0 = not saved in this phase */
+/* key -> 1 + its index in g_saved; 0 = not saved in this phase */
+static u16 g_saved_slot[KEY_COUNT];
 u8 g_states_applied;                                  /* device_states_begin ran (and device_states_end must) */
 u8 g_device_states_ok;                                /* the wrapper code is as expected: the guard is used */
 u8 g_set_texture_ok;                                  /* the wrapper's SetTexture is as expected (trees.c) */

@@ -61,7 +61,7 @@ static const asi_settings_api *ff_settings(void) {
         (const asi_settings_api *(*)(u32))GetProcAddress(g_ff_module, "AsiSettings_GetApi");
     const asi_settings_api *a = get_api ? get_api(1000) : 0;   /* 1000: ASI Settings 1.0 */
     u32 major = a ? (a->version < 1000 ? 1 : a->version / 1000) : 0;
-    if (a && major == 1 && a->size >= 5 * 4 && a->get) {      /* 1.x, with Get and Set */
+    if (a && major == 1 && a->size >= sizeof(asi_settings_api) && a->get) {   /* 1.x, with Get and Set */
         api = a;
         log_text("FusionFix: its options are read through ASI Settings\r\n");
     } else if (!failure_logged) {
@@ -84,13 +84,13 @@ i32 ff_setting(const char *id, i32 fallback) {
     } words[] = {{"true", 1}, {"false", 0}, {"on", 1}, {"off", 0}, {"yes", 1}, {"no", 0}};
     for (u32 w = 0; w < sizeof words / sizeof *words; w++) {
         const char *a = v, *b = words[w].word;
-        while (*a && (*a | 0x20) == *b) {
+        while (*a && (*a | 0x20) == *b) {             /* | 0x20: a letter in lower case */
             a++;
             b++;
         }
         if (!*a && !*b) return words[w].value;
     }
-    const char *p = v;
+    const char *p = v;                                /* not a word: a whole number, with or without a sign */
     int negative = *p == '-';
     if (*p == '-' || *p == '+') p++;
     if (*p < '0' || *p > '9') return fallback;
@@ -99,14 +99,15 @@ i32 ff_setting(const char *id, i32 fallback) {
     return *p ? fallback : negative ? -value : value;
 }
 
-char g_ff_cfg_path[400];
-
 /* ---------------------------------------------------------------- 5.x: its settings file
    <FusionFix name>.cfg: where FusionFix 5.x keeps its menu's options (CSettings: [MAIN] Definition, [MISC]
    DepthOfField, [SHADOWS] ExtraNightShadows, ...), written on every change. Its .ini only holds the options that are
    not in the menu. Searched where FusionFix's CSettings searches, in its order: <FusionFix folder>, <exe folder>,
    %LOCALAPPDATA%\Rockstar Games\GTA IV\, %LOCALAPPDATA%\<FusionFix name>\, Documents\<FusionFix name>\. FusionFix
    takes the first one it can write to (and has made it by now), so a read-only file is passed over. */
+char g_ff_cfg_path[400];
+
+/* <dir><sub><FusionFix name>.cfg: 1, and g_ff_cfg_path set, if it is there and can be written to */
 static int try_ff_cfg(const char *dir, const char *sub) {
     char p[400];
     p[0] = 0;

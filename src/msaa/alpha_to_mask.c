@@ -50,16 +50,17 @@ static d3d_fn_draw_indexed_primitive g_draw_indexed;
 static d3d_fn_draw_primitive_up g_draw_up;
 static d3d_fn_draw_indexed_primitive_up g_draw_indexed_up;
 
-/* the states as the game has set them, and as the device has them now (they differ only within the pass, after an
-   alpha-to-mask draw: alpha test, sample mask and c138 are put back at the next other draw or the pass's end) */
+/* the states as the game has set them, and (g_dev_...) as the device has them now (they differ only within the pass,
+   after an alpha-to-mask draw: alpha test, sample mask and c138 are put back at the next other draw or the pass's
+   end) */
 static u32 g_alpha_test, g_alpha_blend, g_sample_mask;
-static u32 g_colour_write[3];                         /* of render targets 0, 1 and 2 (bits: red, green, blue, alpha) */
+static u32 g_colour_write[3];                         /* render targets 0, 1, 2 (bits: red, green, blue, alpha) */
 static void *g_pixel_shader;
 static u32 g_dev_alpha_test, g_dev_sample_mask;
 static u8 g_scale;                                    /* AlphaToMaskScale */
 static float g_half_step = 0.5f;                      /* c138.z: 0.5 / the dither cell's size in pixels */
 static u8 g_dev_sample;                               /* 0: c138 = 0; 1 or 2: c138 for that sample (mask 1 or 2) */
-static u32 g_draws_doubled, g_passes_with;
+static u32 g_draws_doubled, g_passes_with;            /* for the log: this pass's such draws, the passes with any */
 
 /* ---------------------------------------------------------------- the Msaa folder's files (start-up) */
 int msaa_file_is(const char *path, u32 size, u32 hash) {
@@ -93,8 +94,8 @@ static int files_in_place(void) {
         log_dec(N_MSAA_FILES);
         log_text(" files missing from the game's update folder or another version (the first: update\\");
         log_text(first_missing);
-        log_text(") - copy the Msaa folder's update folder for your FusionFix into the game folder (before the Shadows "
-                 "folder's, if you use it); alpha-to-mask is off, MSAA works without it\r\n");
+        log_text(") - copy the Msaa folder's update folder for your FusionFix into the game folder (before the "
+                 "Shadows folder's, if you use it); alpha-to-mask is off, MSAA works without it\r\n");
         return 0;
     }
     log_text("alpha-to-mask: the files of the mod's Msaa folder are in the game's update folder (");
@@ -154,6 +155,7 @@ static struct {
 } g_programs[MAX_PROGRAMS];                           /* a hash table by the shader's address */
 static u32 g_code[16384];
 
+/* 1 if the shader's code has the marker */
 static int has_cut(void *ps) {
     u32 n = 0;
     if (shader_get_function(ps, 0, &n) < 0 || !n || n > sizeof g_code) return 0;
@@ -230,13 +232,15 @@ static int before_draw(void *dev) {
         g_set_render_state(dev, D3DRS_ALPHATESTENABLE, 0);
         g_dev_alpha_test = 0;
     }
+    /* which sample first: sample 1 after any other draw; after another alpha-to-mask draw the sample that one
+       ended on, as it is (it is set again only if the game changed the mask meanwhile, which it never does) */
     if (!g_dev_sample) set_sample(dev, 1);
-    else if (g_dev_sample_mask != g_dev_sample) set_sample(dev, g_dev_sample);   /* never: the game does not set the mask */
-                                                      /* else the sample the last such draw ended on, as it is */
+    else if (g_dev_sample_mask != g_dev_sample) set_sample(dev, g_dev_sample);
     g_draws_doubled++;
     return 1;
 }
 
+/* between the two draws of an alpha-to-mask draw */
 static void other_sample(void *dev) {
     set_sample(dev, g_dev_sample == 1 ? 2 : 1);
 }
@@ -294,6 +298,8 @@ static long D3DCALL on_draw_indexed_up(void *dev, u32 type, u32 min_index, u32 v
     return first < 0 ? first : second;
 }
 
+/* puts 'mine' into slot 'slot' of the device's method table; *orig: what was there. 0 if the table cannot be
+   written to */
 static int replace(void **vt, u32 slot, void *mine, void **orig) {
     u32 old;
     if (!VirtualProtect(vt + slot, 4, PAGE_EXECUTE_READWRITE, &old)) return 0;
@@ -315,10 +321,10 @@ void a2m_device(void *dev) {
              replace(vt, DEV_DRAW_PRIMITIVE_UP, (void *)on_draw_up, (void **)&g_draw_up) &&
              replace(vt, DEV_DRAW_INDEXED_PRIMITIVE_UP, (void *)on_draw_indexed_up, (void **)&g_draw_indexed_up);
     if (!ok) {                                        /* VirtualProtect refused: whatever was replaced, put back */
-        void *mine[6] = {(void *)on_set_render_state, (void *)on_set_pixel_shader, (void *)on_draw, (void *)on_draw_indexed,
-                         (void *)on_draw_up, (void *)on_draw_indexed_up};
-        void *orig[6] = {(void *)g_set_render_state, (void *)g_set_pixel_shader, (void *)g_draw, (void *)g_draw_indexed,
-                         (void *)g_draw_up, (void *)g_draw_indexed_up};
+        void *mine[6] = {(void *)on_set_render_state, (void *)on_set_pixel_shader, (void *)on_draw,
+                         (void *)on_draw_indexed,     (void *)on_draw_up,          (void *)on_draw_indexed_up};
+        void *orig[6] = {(void *)g_set_render_state, (void *)g_set_pixel_shader, (void *)g_draw,
+                         (void *)g_draw_indexed,     (void *)g_draw_up,          (void *)g_draw_indexed_up};
         static const u32 slots[6] = {DEV_SET_RENDER_STATE,       DEV_SET_PIXEL_SHADER,  DEV_DRAW_PRIMITIVE,
                                      DEV_DRAW_INDEXED_PRIMITIVE, DEV_DRAW_PRIMITIVE_UP, DEV_DRAW_INDEXED_PRIMITIVE_UP};
         for (u32 i = 0; i < 6; i++)

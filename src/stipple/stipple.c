@@ -88,6 +88,7 @@ int stipple_enabled(void) {
 static const char *g_first_missing;
 static u32 g_n_release, g_n_dev, g_n_shadows;
 
+/* how many of the files are in place, counted by where they are from; the first that is not */
 static u32 stipple_files_in_place(void) {
     u32 count = 0;
     g_first_missing = 0;
@@ -115,6 +116,7 @@ int stipple_file_is(const char *path, u32 size, u32 hash) {
     return mod_file_listed(g_stipple_files, g_stipple_dev_files, N_STIPPLE_FILES, path, size, hash);
 }
 
+/* logs which of the files are in place and what the user has to copy; returns how many are */
 static u32 check_stipple_files(int enabled) {
     u32 n = stipple_files_in_place();
     if (enabled && n == N_STIPPLE_FILES) {
@@ -135,8 +137,8 @@ static u32 check_stipple_files(int enabled) {
         }
         log_text(")\r\n");
         if (g_ff_newer && g_n_release) {
-            log_text("the Stipple folder: files for FusionFix 5.1.2 with a newer FusionFix - copy the Stipple folder's "
-                     "\"FusionFix dev\" update folder instead\r\n");
+            log_text("the Stipple folder: files for FusionFix 5.1.2 with a newer FusionFix - copy the Stipple "
+                     "folder's \"FusionFix dev\" update folder instead\r\n");
         } else if (!g_ff_newer && g_n_dev) {
             log_text("the Stipple folder: files for FusionFix's dev builds with FusionFix 5.x - copy the Stipple "
                      "folder's \"FusionFix 5.1.2\" update folder instead\r\n");
@@ -149,7 +151,8 @@ static u32 check_stipple_files(int enabled) {
         log_text(" files missing from the game's update folder or another version (the first: update\\");
         log_text(g_first_missing);
         log_text(") - copy the Stipple folder's update folder for your FusionFix into the game folder");
-        log_text(n ? "; the others have the original stipple\r\n" : "; without them the stipple stays FusionFix's\r\n");
+        log_text(n ? "; the others have the original stipple\r\n"
+                   : "; without them the stipple stays FusionFix's\r\n");
     } else if (g_n_release || g_n_dev) {
         log_text("the mod's Stipple folder: ");
         log_dec(g_n_release + g_n_dev);
@@ -171,7 +174,7 @@ static void *wrapper(void) {
 /* the real Direct3D device, or 0 while the wrapper records into a command buffer (all_stips is made with it) */
 static void *real_device(void) {
     u8 *w = (u8 *)wrapper();
-    if (!w || *(u32 *)(w + 0x11b4) > 3) return 0;
+    if (!w || *(u32 *)(w + 0x11b4) > 3) return 0;     /* +0x11b4: the room left in its command buffer (0: none) */
     return *(void **)(w + 0x11ac);
 }
 
@@ -201,6 +204,8 @@ typedef long (D3DCALL *fn_set_render_target)(void *, u32, void *);
 static fn_set_render_target g_set_render_target;
 typedef u32 (__attribute__((thiscall)) *fn_target_size)(void *);
 
+/* c198.y for a render target: 1 / 8 for a dot a pixel, less for the larger dots of a target as large as the
+   screen (the screen's size is G-buffer 0's: grcRenderTarget's virtual functions 8 and 9, width and height) */
 static float dot_step(void *surface) {
     void *screen = *(void **)CE(GBUFFER_TARGET);
     d3d_surface_desc d;
@@ -211,6 +216,7 @@ static float dot_step(void *surface) {
     return s == 1.0f ? 0.125f : 0.125f / s * CELL_NUDGE;
 }
 
+/* the wrapper's SetRenderTarget: the game's own, then the dots' size for the new render target 0 */
 static long D3DCALL on_set_render_target(void *w, u32 index, void *surface) {
     long result = g_set_render_target(w, index, surface);
     if (index == 0 && surface) {
@@ -249,6 +255,7 @@ static const u8 g_original_states[N_STATES] = {D3DTADDRESS_WRAP, D3DTADDRESS_WRA
 static u32 g_game_states[N_STATES];                   /* what the device had when all_stips went on */
 static u8 g_states_saved;
 
+/* where the two tables keep sampler 10's state n (the set's table has 0x34 bytes, 13 values, a sampler) */
 static u32 *wrapper_state(u32 n) {
     return (u32 *)CE(WRAPPER_STATES) + SAMPLER * 16 + ((const u32 *)CE(STATE_IDS))[n];
 }
@@ -256,6 +263,7 @@ static u32 *set_state(u32 n) {
     return (u32 *)CE(STATE_CACHE) + 13 * SAMPLER + n;
 }
 
+/* 1.2.0.59's states for all_stips; what the device had is kept for put_game_states */
 static void put_original_states(void) {
     void *w = wrapper();
     for (u32 i = 0; i < N_STATES; i++) {
@@ -267,6 +275,7 @@ static void put_original_states(void) {
     g_states_saved = 1;
 }
 
+/* the states sampler 10 had before, for FusionFix's texture */
 static void put_game_states(void) {
     if (!g_states_saved) return;
     g_states_saved = 0;
@@ -282,6 +291,7 @@ static void put_game_states(void) {
     }
 }
 
+/* all_stips on sampler 10, with its states and the switch on */
 static void put_ours(void) {
     void *ours = all_stips_texture(real_device());
     if (!ours) {
@@ -374,6 +384,7 @@ __attribute__((naked, used)) static void composite_thunk(void) {
                      "retl");
 }
 
+/* background thread: the log line of the first time all_stips went on (the render thread does not write files) */
 void stipple_background(void) {
     if (!g_status_due) return;
     g_status_due = 0;
@@ -386,8 +397,8 @@ void stipple_background(void) {
 /* ---------------------------------------------------------------- start-up */
 static const u8 g_set_stipple_code[] = {
     0xff, 0x74, 0x24, 0x04,                           /* push [esp+4]       (the texture) */
-    0xff, 0x35,                                       /* push [154e010]     (the StippleTexture id; the address is */
-};                                                    /*                     checked apart: Windows may move the exe) */
+    0xff, 0x35,                                       /* push [154e010]     (the StippleTexture id; the address */
+};                                                    /*                     is checked apart: the exe may move) */
 
 /* the game's sampler state set keeps its table and its list of states where the mod expects them */
 static int sampler_set_as_expected(void) {

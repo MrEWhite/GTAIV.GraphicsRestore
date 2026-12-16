@@ -9,9 +9,9 @@
  *
  *   vehicle lights    StoreStaticShadow (abcc50) for the 5 vehicle light calls (a3de90 / a3e070): the arguments the
  *                     game passed. FusionFix 5.x clears the shadow flag of the player's headlights (Extra Night
- *                     Shadows below "Lampposts and Headlights") and of the traffic's (always); newer versions also make
- *                     the player's headlights reach further and shine brighter, and give the traffic's headlights near
- *                     the camera a shadow (a3e059, the call that has none).
+ *                     Shadows below "Lampposts and Headlights") and of the traffic's (always); newer versions also
+ *                     make the player's headlights reach further and shine brighter, and give the traffic's
+ *                     headlights near the camera a shadow (a3e059, the call that has none).
  *   car ground shadow its intensity, worked out again as the game does (a3dd30): FusionFix 5.x triples it while its
  *                     headlight shadows are on.
  *   lamp lights       the shadow flags of the lights of models (c1e5be..c1e611): newer FusionFix versions keep one
@@ -175,7 +175,8 @@ u32 g_gs_threshold;                                   /* CE(0xfe870c): the game 
 __attribute__((used)) int store_shadow_hook(u32 *f) {
     u32 *sp = f + 8;
     u32 r = sp[0];
-    if (r == CE(GROUND_SHADOW_RETURN)) {              /* the game's own call (FusionFix 5.x changed the value before) */
+    /* the game's own call (FusionFix 5.x changed the value before) */
+    if (r == CE(GROUND_SHADOW_RETURN)) {
         float v;
         ground_shadow_intensity(f[2], &v);
         float threshold;
@@ -425,5 +426,4 @@ void install_fusionfix_undo(void) {
     if (expect_code(0xae5f00, mlo, sizeof mlo, "interior scan") &&
         (g_mlo_scan_rest = hook_head(0xae5f00, mlo, 6, (void *)mlo_scan_thunk, "interior scan")))
         log_text("sun phase and interiors: as the game scans them\r\n");
-
 }

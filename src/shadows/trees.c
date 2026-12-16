@@ -21,6 +21,7 @@
    sequence. */
 static u8 g_batch_pending[16], g_batch_begun[16], g_in_tree_item;
 
+/* i: the batch's index (16 and above are not tree batches of a list: passed on as they are) */
 __attribute__((used)) void tp_tree_begin(u32 i) {
     if (i >= 16) {
         ((void (*)(u32))CE(0x932cf0))(i);
@@ -93,18 +94,20 @@ volatile u32 g_stipple_swaps, g_stipple_failures;
 static void *game_stipple_texture(void) {
     const u8 *t = *(const u8 *const *)CE(0x15b0e8c);
     if (!t || *(const u32 *)t != CE(0xfca72c)) return 0;   /* not a grcTexturePC */
-    void *x = *(void *const *)(t + 0x18);
-    if (!x) return 0;
+    void *texture = *(void *const *)(t + 0x18);
+    if (!texture) return 0;
     d3d_surface_desc desc;
-    if (tex_get_level_desc(x, 0, &desc) < 0) return 0;
+    if (tex_get_level_desc(texture, 0, &desc) < 0) return 0;
     if (desc.width != *(const u16 *)(t + 0x1c) || desc.height != *(const u16 *)(t + 0x1e)) return 0;
-    return x;
+    return texture;
 }
 
+/* in place of the game's imposter draw d8b610 (a, b: its arguments, passed on) */
 __attribute__((used)) void imposter_render(u32 a, u32 b) {
     device_states_begin(0);
     void *d = g_states_applied ? wrapper_device() : 0, *game = 0;
-    u32 *bound = (u32 *)CE(0x17f21a8);                /* the wrapper's texture table: what it believes each sampler has */
+    /* the wrapper's texture table: what it believes each sampler has */
+    u32 *bound = (u32 *)CE(0x17f21a8);
     int swapped = 0;
     void *ours = 0, *back = 0;
     if (g_stipple_on && d) {

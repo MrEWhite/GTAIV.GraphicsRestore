@@ -37,8 +37,11 @@ Layout
                              or not)
     definition.h             what core.c calls
     definition.c             the [Definition] options, the composite's tap constants (set right before the
-                             composite is drawn), the Definition folder's file, FusionFix's stipple filter (turned
-                             off with StippleFilter = 0)
+                             composite is drawn), the Definition folder's file, FusionFix's stipple filter (with
+                             StippleFilter = 0: off, or its pass kept for stipple_pass.c)
+    stipple_pass.c           the stipple smoothing as a pass of its own: drawn in FusionFix's stipple filter pass,
+                             before the composite, in place of FusionFix's filter
+    stipple_pass_code.h      generated: that pass's pixel shader (tools/build_definition.py --pass)
     definition_files.h       generated: the file of the mod's Definition folder with its size and hash
   stipple/                   the game's original stipple (all_stips) in FusionFix's material shaders
     stipple.h                what core.c calls
@@ -58,7 +61,7 @@ Layout
   tools/gen_files_list2.py   makes shadow_files.h / stipple_files.h / msaa_files.h from the Shadows / Stipple / Msaa
                              folder's two versions (run it whenever that folder's files change)
   tools/spv/                 the edge pass's SPIR-V (build_msaa_spv.py, with spirv.py)
-  tools/build_definition.py  the Definition folder's rage_postfx.fxc
+  tools/build_definition.py  the Definition folder's rage_postfx.fxc, and with --pass stipple_pass_code.h
   tools/build_stipple.py     1.2.0.59's stipple put back into FusionFix's material shaders (the Stipple folder's;
                              the Shadows folder's went through it too); it uses the analysis scripts named below
   tools/build_a2m.py         the 360's alpha-to-mask put into material shaders (the Msaa folder's, and the Stipple
@@ -94,7 +97,8 @@ Build
     clang <flags> -c <folder>/<file>.c -o obj/<folder>/<file>.obj        (for every .c file)
     lld-link /dll /entry:DllMain@12 /nodefaultlib /subsystem:windows /machine:x86 /safeseh:no
              /out:GTAIV.GraphicsRestore.asi <every .obj> obj/kernel32.lib
-  with <flags> = --target=i686-pc-windows-msvc -O2 -ffreestanding -fno-builtin -fno-stack-protector -mno-stack-arg-probe
+  with <flags> = --target=i686-pc-windows-msvc -O2 -ffreestanding -fno-builtin -fno-stack-protector
+                 -mno-stack-arg-probe
   The -k on llvm-dlltool is required (stdcall imports without name decoration).
 
 Conventions

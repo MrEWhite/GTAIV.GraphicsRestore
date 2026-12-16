@@ -5,10 +5,10 @@ cd "$(dirname "$0")"
 CF="--target=i686-pc-windows-msvc -O2 -ffreestanding -fno-builtin -fno-stack-protector -mno-stack-arg-probe"
 # every source file of the plugin (a new file or feature folder is added here and in build.bat)
 SOURCES="core/core.c core/fusionfix.c core/all_stips.c
-         shadows/shadows.c shadows/settings.c shadows/transplant.c shadows/render_targets.c shadows/sun.c shadows/lamps.c
-         shadows/vehicles.c shadows/lamp_models.c shadows/device_states.c shadows/trees.c shadows/fusionfix.c
-         shadows/fusionfix_undo.c shadows/menu.c shadows/game_files.c
-         definition/definition.c
+         shadows/shadows.c shadows/settings.c shadows/transplant.c shadows/render_targets.c shadows/sun.c
+         shadows/lamps.c shadows/vehicles.c shadows/lamp_models.c shadows/device_states.c shadows/trees.c
+         shadows/fusionfix.c shadows/fusionfix_undo.c shadows/menu.c shadows/game_files.c
+         definition/definition.c definition/stipple_pass.c
          stipple/stipple.c
          msaa/msaa.c msaa/alpha_to_mask.c msaa/vk_resolve.c"
 mkdir -p obj

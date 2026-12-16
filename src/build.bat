@@ -27,6 +27,7 @@ clang %CF% -c shadows\fusionfix_undo.c -o obj\shadows\fusionfix_undo.obj || goto
 clang %CF% -c shadows\menu.c -o obj\shadows\menu.obj || goto :err
 clang %CF% -c shadows\game_files.c -o obj\shadows\game_files.obj || goto :err
 clang %CF% -c definition\definition.c -o obj\definition\definition.obj || goto :err
+clang %CF% -c definition\stipple_pass.c -o obj\definition\stipple_pass.obj || goto :err
 clang %CF% -c stipple\stipple.c -o obj\stipple\stipple.obj || goto :err
 clang %CF% -c msaa\msaa.c -o obj\msaa\msaa.obj || goto :err
 clang %CF% -c msaa\alpha_to_mask.c -o obj\msaa\alpha_to_mask.obj || goto :err
@@ -34,11 +35,11 @@ clang %CF% -c msaa\vk_resolve.c -o obj\msaa\vk_resolve.obj || goto :err
 lld-link /dll /entry:DllMain@12 /nodefaultlib /subsystem:windows /machine:x86 /safeseh:no ^
   /out:GTAIV.GraphicsRestore.asi ^
   obj\core\core.obj obj\core\fusionfix.obj obj\core\all_stips.obj ^
-  obj\shadows\shadows.obj obj\shadows\settings.obj obj\shadows\transplant.obj obj\shadows\render_targets.obj obj\shadows\sun.obj ^
-  obj\shadows\lamps.obj obj\shadows\vehicles.obj obj\shadows\lamp_models.obj obj\shadows\device_states.obj ^
-  obj\shadows\trees.obj obj\shadows\fusionfix.obj obj\shadows\fusionfix_undo.obj obj\shadows\menu.obj ^
-  obj\shadows\game_files.obj ^
-  obj\definition\definition.obj ^
+  obj\shadows\shadows.obj obj\shadows\settings.obj obj\shadows\transplant.obj obj\shadows\render_targets.obj ^
+  obj\shadows\sun.obj obj\shadows\lamps.obj obj\shadows\vehicles.obj obj\shadows\lamp_models.obj ^
+  obj\shadows\device_states.obj obj\shadows\trees.obj obj\shadows\fusionfix.obj obj\shadows\fusionfix_undo.obj ^
+  obj\shadows\menu.obj obj\shadows\game_files.obj ^
+  obj\definition\definition.obj obj\definition\stipple_pass.obj ^
   obj\stipple\stipple.obj ^
   obj\msaa\msaa.obj obj\msaa\alpha_to_mask.obj obj\msaa\vk_resolve.obj ^
   obj\kernel32.lib || goto :err

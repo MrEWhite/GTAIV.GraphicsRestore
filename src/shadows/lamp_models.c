@@ -144,7 +144,8 @@ static model_state *lookup(void *ent) {
 
 static void draw_with_patch(void *ent, fn_entity_draw draw, model_state *st, i16 idx, u32 want, u32 b, const u32 *a) {
     const struct lamp_model *m = st->m;
-    u32 out = 0;                                      /* pieces of bucket b the original does not draw in bucket want */
+    /* pieces of bucket b the original does not draw in bucket want */
+    u32 out = 0;
     for (u32 s = 0; s < m->slots; s++)
         if (m->ff[s] == b && m->orig[s] != want) out |= 1u << s;
     patch_desc *d = &st->desc[want][b];
