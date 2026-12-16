@@ -1,9 +1,10 @@
 /*
  * GTAIV.GraphicsRestore - shadows: the [Shadows] options of GTAIV.GraphicsRestore.ini.
  *
- * Every default is 1.0.4.0's behaviour (a missing option, or a missing file, gives it):
+ * The feature is off by default (Enabled = 0); with it on, every default is 1.0.4.0's behaviour (a missing
+ * option gives it):
  *   Enabled              1: the shadow changes                       0: none - FusionFix's own shadows, as without
- *                           the mod (shadows_off, shadows.c)
+ *                           the mod (shadows_off, shadows.c); the default
  *   FusionFixShadows     0: 1.0.4.0's shadows through and through: FusionFix's shadow options and its changes to
  *                           what casts shadows are left out (fusionfix_undo.c, lamp_models.c)
  *                        1: FusionFix's shadow options and improvements apply to the 1.0.4.0 shadow system
@@ -26,7 +27,7 @@ static u8 read_option(const char *key, u8 fallback) {
 }
 
 int shadows_enabled(void) {
-    return read_option("Enabled", 1);
+    return read_option("Enabled", 0);
 }
 
 void read_settings(void) {

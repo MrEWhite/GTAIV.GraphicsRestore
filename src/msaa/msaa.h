@@ -14,7 +14,7 @@ int msaa_file_is(const char *path, u32 size, u32 hash);   /* the Msaa folder's f
 /* alpha_to_mask.c, called by msaa.c */
 int a2m_init(void);                   /* msaa_init: [Msaa] AlphaToMask and the Msaa folder's files */
 void a2m_device(void *dev);           /* the 2x targets were made (the device's methods are followed from the first) */
-void a2m_begin(void *dev);            /* the 2x targets are bound for the game's G-buffer */
+void a2m_begin(void *dev, u32 height); /* the 2x targets (this high) are bound for the game's G-buffer */
 void a2m_end(void *dev);              /* the G-buffer pass ends (before the resolve) */
 void a2m_lost(void);                  /* device lost */
 

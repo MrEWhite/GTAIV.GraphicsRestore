@@ -479,7 +479,8 @@ static long __stdcall on_exception(void *info) {
 /* Which features are on ([<Feature>] Enabled), read in DllMain before anything is changed. */
 static u8 g_shadows_on, g_definition_on, g_stipple_feature_on, g_msaa_on;
 
-/* Starts every feature that is on. The mod needs FusionFix (its shaders are FusionFix's, changed), so it does nothing
+/* Starts every feature that is on: the composite first (MSAA draws its edge blend there), the stipple before MSAA
+   (both stand in front of the wrapper's SetRenderTarget; MSAA has to be the outer one). The mod needs FusionFix (its shaders are FusionFix's, changed), so it does nothing
    without it. */
 static void start(void) {
     if (!GetModuleHandleA(FUSIONFIX_ASI)) {
@@ -490,11 +491,7 @@ static void start(void) {
     find_pointer_probes();
     AddVectoredExceptionHandler(1, on_exception);
     find_fusionfix();
-    if (g_shadows_on) {
-        log_text("[shadows]\r\n");
-        if (!shadows_init()) log_text("shadows: NOT installed - the game's own shadows run unchanged\r\n");
-    }
-    if (g_definition_on) {
+    if (g_definition_on || g_msaa_on) {               /* MSAA's edge blend is drawn by the Definition folder's composite */
         log_text("[definition]\r\n");
         if (!definition_init()) log_text("definition: NOT installed - FusionFix's Definition runs unchanged\r\n");
     }
@@ -506,6 +503,10 @@ static void start(void) {
         log_text("[msaa]\r\n");
         if (!msaa_init()) log_text("msaa: NOT installed - the game's own G-buffer, without MSAA\r\n");
     }
+    if (g_shadows_on) {
+        log_text("[shadows]\r\n");
+        if (!shadows_init()) log_text("shadows: NOT installed - the game's own shadows run unchanged\r\n");
+    }
     log_flush();
 }
 
@@ -513,13 +514,10 @@ static void start(void) {
 static int any_feature_enabled(void) {
     g_shadows_on = (u8)shadows_enabled();
     g_definition_on = (u8)definition_enabled();
-    if (!g_shadows_on) {
-        log_text("[shadows]\r\n");
-        shadows_off();
-    }
     g_stipple_feature_on = (u8)stipple_enabled();
     g_msaa_on = (u8)msaa_enabled();
-    if (!g_definition_on) {
+    if (!g_msaa_on) log_text("[msaa]\r\nEnabled = 0: the game's own G-buffer, without MSAA\r\n");
+    if (!g_definition_on && !g_msaa_on) {
         log_text("[definition]\r\n");
         definition_off();
     }
@@ -527,7 +525,10 @@ static int any_feature_enabled(void) {
         log_text("[stipple]\r\n");
         stipple_off();
     }
-    if (!g_msaa_on) log_text("[msaa]\r\nEnabled = 0: the game's own G-buffer, without MSAA\r\n");
+    if (!g_shadows_on) {
+        log_text("[shadows]\r\n");
+        shadows_off();
+    }
     return g_shadows_on || g_definition_on || g_stipple_feature_on || g_msaa_on;
 }
 
@@ -559,7 +560,7 @@ BOOL __stdcall DllMain(HANDLE self, u32 reason, void *reserved) {
     str_append(g_ini_path, sizeof g_ini_path, GR_NAME ".ini");
     str_append(g_log_path, sizeof g_log_path, g_plugin_dir);
     str_append(g_log_path, sizeof g_log_path, GR_NAME ".log");
-    log_text(GR_NAME " " GR_VERSION " (1.0.4.0 graphics in 1.2.0.59)\r\n");
+    log_text(GR_NAME " " GR_VERSION " (the Xbox 360's MSAA and other restored graphics, for 1.2.0.59)\r\n");
 
     u8 *exe = (u8 *)GetModuleHandleA(0);
     u32 ts = *(u32 *)(exe + *(u32 *)(exe + 0x3c) + 8);   /* PE TimeDateStamp */

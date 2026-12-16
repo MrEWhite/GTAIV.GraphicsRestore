@@ -26,12 +26,20 @@
  *     and all_stips again after it.
  * The tree imposter generation (shadows/trees.c) puts all_stips there for its own draw, and puts back what was there.
  *
+ * The size of the dots (Scale): 1.2.0.59 reads the pattern at the pixel's position / 8, so a dot is a screen pixel
+ * at any resolution. The shaders take the 1 / 8 from c198.y: 0.125, or with Scale = 1 that divided by the number of
+ * screen pixels in a 720p screen's pixel (height / 720), so a dot is as large on the screen as on the Xbox 360's
+ * 720p screen - but only while the game draws into a target as large as the screen: shadow maps, reflections and
+ * tree imposters keep a dot a texel. The mod follows the wrapper's SetRenderTarget for that (render target 0).
+ *
  * The phone's edge is left out (not 1.2.0.59): the game softens it by drawing the phone four more times, a little to
  * each side, with a fade of 0.25 (5c0190 - 5c0293, in the phone's draw 5bfcd0), and 1.2.0.59 stipples those like any
  * other fading object - a rim of dots. For these four draws c198.x is 0, so they are FusionFix's: a smooth rim.
  *
  * Settings ([Stipple] in GTAIV.GraphicsRestore.ini, read once at start-up):
  *   Enabled            1: the original stipple (it needs the Stipple folder's files)   0: the mod changes nothing
+ *                      (the default: FusionFix's stipple)
+ *   Scale              0: a dot is a screen pixel, as 1.2.0.59      1: a dot is a 720p screen's pixel, as the 360's
  */
 #include "stipple.h"
 #include "../core/d3d9.h"
@@ -48,7 +56,11 @@
 #define COMPOSITE_CALL    0x92f553    /* the call of the composite's setup and draw */
 #define COMPOSITE         0x92f570
 #define WRAPPER           0x17ed8d8   /* the game's device wrapper; the real device at +0x11ac */
-#define SWITCH            198         /* c198.x: 1 = the original stipple */
+#define SWITCH            198         /* c198: (1 = the original stipple, 1 / (8 x the dots' size in pixels), 0, 0) */
+#define WRAPPER_VTABLE    0xfca26c    /* the wrapper's methods; SetRenderTarget is the game's 4216d0 */
+#define WRAPPER_SET_RT    0x4216d0
+#define GBUFFER_TARGET    0x154e170   /* the game's G-buffer 0 (grcRenderTargetPC): as large as the screen */
+#define SURFACE_GET_DESC  12          /* IDirect3DSurface9::GetDesc */
 #define SAMPLER           10
 #define PHONE_EDGE_BEGIN  0x5c01ad    /* the phone's draw: call ac6ef0 (fade 0.25), before its four edge draws */
 #define PHONE_EDGE_END    0x5c028e    /* and call ac6ef0 (fade 1) after them */
@@ -66,7 +78,7 @@ volatile u32 g_stipple_binds, g_stipple_bind_failures;
 static volatile u8 g_status_due;
 
 int stipple_enabled(void) {
-    return GetPrivateProfileIntA("Stipple", "Enabled", 1, g_ini_path) != 0;
+    return GetPrivateProfileIntA("Stipple", "Enabled", 0, g_ini_path) != 0;
 }
 
 /* ---------------------------------------------------------------- the Stipple folder's files
@@ -171,11 +183,48 @@ static void *game_texture(void) {
 }
 
 /* through the wrapper, as the game sets textures: sampler 10 and the switch */
+static float g_switch[4] = {0.0f, 0.125f, 0.0f, 0.0f};   /* c198 as the device has it: (on, 0.125 or scaled, 0, 0) */
+static void send_switch(void *w) {
+    dev_set_pixel_shader_constant_f(w, SWITCH, g_switch, 1);
+}
 static void put(void *texture, float on) {
     void *w = wrapper();
     dev_set_texture(w, SAMPLER, texture);
-    float c[4] = {on, 0.0f, 0.0f, 0.0f};
-    dev_set_pixel_shader_constant_f(w, SWITCH, c, 1);
+    g_switch[0] = on;
+    send_switch(w);
+}
+
+/* ---------------------------------------------------------------- the dots' size (Scale = 1)
+   In front of the wrapper's SetRenderTarget: c198.y for the target the game draws into from now on. */
+static u8 g_scale;
+typedef long (D3DCALL *fn_set_render_target)(void *, u32, void *);
+static fn_set_render_target g_set_render_target;
+typedef u32 (__attribute__((thiscall)) *fn_target_size)(void *);
+
+static float dot_step(void *surface) {
+    void *screen = *(void **)CE(GBUFFER_TARGET);
+    d3d_surface_desc d;
+    if (!screen || ((long (D3DCALL *)(void *, void *))VT(surface, SURFACE_GET_DESC))(surface, &d) < 0) return 0.125f;
+    u32 w = ((fn_target_size)VT(screen, 8))(screen), h = ((fn_target_size)VT(screen, 9))(screen);
+    if (d.width != w || d.height != h) return 0.125f; /* not the screen's size: a dot a texel, as 1.2.0.59 */
+    float s = pixels_per_720p(h);
+    return s == 1.0f ? 0.125f : 0.125f / s * CELL_NUDGE;
+}
+
+static long D3DCALL on_set_render_target(void *w, u32 index, void *surface) {
+    long result = g_set_render_target(w, index, surface);
+    if (index == 0 && surface) {
+        float step = dot_step(surface);
+        if (step != g_switch[1]) {
+            g_switch[1] = step;
+            send_switch(w);
+        }
+    }
+    return result;
+}
+
+void *stipple_render_target_hook(void) {
+    return g_set_render_target ? (void *)on_set_render_target : 0;
 }
 
 /* ---------------------------------------------------------------- sampler 10's states
@@ -288,8 +337,8 @@ static u8 g_phone_edge;                               /* c198.x is 0 for the pho
 __attribute__((used)) void stipple_phone_edge(u32 begin) {
     if (begin ? !g_ours_on : !g_phone_edge) return;
     g_phone_edge = (u8)begin;
-    float c[4] = {begin ? 0.0f : 1.0f, 0.0f, 0.0f, 0.0f};
-    dev_set_pixel_shader_constant_f(wrapper(), SWITCH, c, 1);
+    g_switch[0] = begin ? 0.0f : 1.0f;
+    send_switch(wrapper());
 }
 
 u32 g_set_fade;
@@ -387,6 +436,21 @@ int stipple_init(void) {
         log_text("stipple: the phone's edge is left out (FusionFix's smooth rim)\r\n");
     } else {
         log_text("stipple: the phone's draw is not as expected - its edge is stippled, as in 1.2.0.59\r\n");
+    }
+    g_scale = GetPrivateProfileIntA("Stipple", "Scale", 0, g_ini_path) != 0;
+    log_text("Scale = ");
+    log_dec(g_scale);
+    if (!g_scale) {
+        log_text(": a dot is a screen pixel, as 1.2.0.59\r\n");
+    } else if (*(u32 *)CE(WRAPPER_VTABLE + 4 * DEV_SET_RENDER_TARGET) != CE(WRAPPER_SET_RT)) {
+        g_scale = 0;
+        log_text(": the device wrapper's SetRenderTarget is not the game's (another mod) - a dot stays a screen "
+                 "pixel\r\n");
+    } else {
+        void *mine = (void *)on_set_render_target;
+        g_set_render_target = (fn_set_render_target)CE(WRAPPER_SET_RT);
+        write_code(WRAPPER_VTABLE + 4 * DEV_SET_RENDER_TARGET, &mine, 4);
+        log_text(": a dot is a 720p screen's pixel, as the Xbox 360's, where the game draws at the screen's size\r\n");
     }
     log_text("stipple: installed\r\n");
     return 1;

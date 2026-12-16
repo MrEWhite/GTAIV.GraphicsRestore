@@ -32,7 +32,9 @@ Layout
     transplant_symbols.h     generated: where each 1.0.4.0 function is in that code (TP_OLD_*), adapter numbers
     lamp_models.h            generated: per shader slot of FusionFix's lamp models, original and FusionFix bucket
     shadow_files.h           generated: the files of the mod's Shadows folder (both versions) with size and hash
-  definition/                1.2.0.59's Definition Off blur: static blur and stipple smoothing
+  definition/                the final composite: 1.2.0.59's Definition Off blur (static blur, stipple smoothing)
+                             and depth of field, and the MSAA edge blend (drawn there whether [Definition] is on
+                             or not)
     definition.h             what core.c calls
     definition.c             the [Definition] options, the composite's tap constants (set right before the
                              composite is drawn), the Definition folder's file, FusionFix's stipple filter (turned
@@ -57,6 +59,8 @@ Layout
                              folder's two versions (run it whenever that folder's files change)
   tools/spv/                 the edge pass's SPIR-V (build_msaa_spv.py, with spirv.py)
   tools/build_definition.py  the Definition folder's rage_postfx.fxc
+  tools/build_stipple.py     1.2.0.59's stipple put back into FusionFix's material shaders (the Stipple folder's;
+                             the Shadows folder's went through it too); it uses the analysis scripts named below
   tools/build_a2m.py         the 360's alpha-to-mask put into material shaders (the Msaa folder's, and the Stipple
                              and Shadows folders' versions); it uses the analysis scripts named below
   kernel32.def               the Windows functions imported, for the import library

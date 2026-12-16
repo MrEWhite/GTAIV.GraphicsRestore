@@ -1,7 +1,7 @@
 # GTAIV.GraphicsRestore
 
-Brings back graphics features from older and console versions of Grand Theft Auto IV in the current Steam version
-(1.2.0.59, the "Complete Edition"). It runs on top of
+Adds the Xbox 360's 2x MSAA to the current Steam version of Grand Theft Auto IV (1.2.0.59, the "Complete Edition"),
+and can bring back other graphics features from older and console versions. It runs on top of
 [FusionFix](https://github.com/ThirteenAG/GTAIV.EFLC.FusionFix).
 
 > [!WARNING]
@@ -19,16 +19,18 @@ handled much better here with MSAA than it was originally); and even the origina
 resolution scaling (the latter gives the Xbox 360 version that "oil painting" look), if you want those things for
 some reason.
 
+MSAA is the main feature and the only one that is on by default. The rest are optional.
+
 ## Features
 
 | Feature | What it brings back | Faithful to |
 | --- | --- | --- |
-| **Shadows** | The whole 1.0.4.0 shadow system: sun, lamp and headlight shadows, vehicles, trees, and the Shadow Density slider | GTA IV 1.0.4.0 |
-| **Definition** | The "Definition Off" look that FusionFix leaves out (static blur and stipple smoothing), plus the original depth of field | 1.2.0.59 on PC, or the Xbox 360 |
-| **Stipple** | The game's original stipple dot patterns for fading objects, leaves, grass, hair and fences | 1.2.0.59 |
-| **MSAA** | A 2x MSAA G-buffer, edge blend and alpha-to-mask | Xbox 360 |
+| **MSAA** | A 2x MSAA G-buffer, edge blend and alpha-to-mask. The main feature | Xbox 360 |
+| **Definition** | The original depth of field, plus the "Definition Off" look that FusionFix leaves out (static blur and stipple smoothing). Off by default | 1.2.0.59 on PC, or the Xbox 360 |
+| **Stipple** | The game's original stipple dot patterns for fading objects, leaves, grass, hair and fences, optionally at the size they have on a 720p screen. Off by default | 1.2.0.59, or the Xbox 360 |
+| **Shadows** | The whole 1.0.4.0 shadow system: sun, lamp and headlight shadows, vehicles, trees, and the Shadow Density slider. Off by default | GTA IV 1.0.4.0 |
 
-Each feature has its own switch and its own files. Turn one off and the mod leaves that part of the game exactly as
+Each feature has its own switch and its own files. With one off, the mod leaves that part of the game exactly as
 FusionFix has it.
 
 ## Requirements
@@ -36,18 +38,22 @@ FusionFix has it.
 - GTA IV 1.2.0.59 (Steam)
 - [FusionFix](https://github.com/ThirteenAG/GTAIV.EFLC.FusionFix) 5.1.2 or a newer dev build. The mod does nothing
   without it.
-- For MSAA, FusionFix's Graphics API has to be set to **Vulkan**. With any other API the MSAA part stays off and
-  everything else still works.
+- FusionFix's Graphics API set to **Vulkan**. MSAA needs it, and MSAA is the only feature on by default, so with
+  any other API the mod does nothing until you turn another feature on. The other features work with any API.
 
 ## Installation
 
 Download the latest release from the [Releases](../../releases) page and unpack it.
 
 1. Copy `plugins` into the game folder. It holds `GTAIV.GraphicsRestore.asi` and `GTAIV.GraphicsRestore.ini`.
-2. For each feature you want, copy the `update` folder from that feature's folder into the game folder. Shadows,
-   Stipple and Msaa come in two versions, so pick `FusionFix 5.1.2` or `FusionFix dev` to match your FusionFix.
-3. Mind the order: **Definition, Stipple and Msaa in any order, then Shadows last.** They share shader files, and
-   the Shadows versions already include the others' changes.
+2. For MSAA, copy the `update` folder from the Msaa folder into the game folder. It comes in two versions, so pick
+   `FusionFix 5.1.2` or `FusionFix dev` to match your FusionFix. MSAA is on by default, and it is the only thing
+   that is.
+3. Definition, Stipple and Shadows are off by default. For each one you want, set `Enabled=1` in its section of
+   the ini. Definition's one file is in the Msaa folder too, so there is nothing more to copy for it. For Stipple
+   and Shadows, copy the `update` folder too (the same two versions). Don't copy the Shadows folder unless you
+   turn `[Shadows]` on: its shader files only work with the feature enabled. If you do use it, copy it **last**:
+   the folders share shader files, and the Shadows versions already include the others' changes.
 
 These files replace FusionFix's shader files of the same names in `update\common\shaders\win32_30`, so keep a copy
 of FusionFix's in case you want them back.
@@ -60,23 +66,47 @@ feature's files are in place.
 Everything is in `GTAIV.GraphicsRestore.ini`, which describes each value and what it's faithful to. Changes take
 effect the next time you start the game.
 
-For 1.0.4.0's shadows at their highest setting, set **Shadow Density** to 16 in the Graphics menu. The mod turns
-the game's Night Shadows option back into 1.0.4.0's 0-16 slider.
+Out of the box you get the 360's MSAA. Everything else is off until you turn it on.
+
+For the Xbox 360's stipple above 720p, use these settings, copy the Stipple folder, and turn Definition Off in the
+Graphics menu:
+
+```ini
+[Msaa]
+AlphaToMaskScale=1
+
+[Definition]
+Enabled=1
+StippleBlur=1
+StippleBlurScale=2
+
+[Stipple]
+Enabled=1
+Scale=1
+```
+
+The dots and their smoothing then have the size they have on a 720p screen; textures and edges keep the screen's
+full resolution.
+
+With `[Shadows]` on, set **Shadow Density** to 16 in the Graphics menu for 1.0.4.0's shadows at their highest
+setting. The mod turns the game's Night Shadows option back into 1.0.4.0's 0-16 slider.
 
 ## How it works
 
-- **Shadows.** The mod loads 1.0.4.0's shadow code into the game and links it to 1.2.0.59, replacing the cascade
-  shadows. FusionFix's shaders are changed to read the 1.0.4.0 shadow maps.
-- **Definition.** FusionFix's final composite shader gets 1.2.0.59's blur and depth of field back, each behind its
-  own switch. Above 720p they can be scaled so the picture is as soft as the original was at 720p.
-- **Stipple.** FusionFix's material shaders get 1.2.0.59's stipple cut back, and the mod binds the original stipple
-  texture, read one dot per pixel as 1.2.0.59 reads it. The edge of the phone is the one exception: it keeps
-  FusionFix's smooth rim.
 - **MSAA.** While the game draws its G-buffer, the mod hands it 2x targets. It then uses DXVK's Vulkan interop to
   copy the first sample of each target for the lighting and to run the 360's edge pass, and the final composite
   blends the edge pixels with a neighbour. Alpha-tested and fading surfaces are drawn once per sample with the 360's
   thresholds and dither. This takes about 400 MB of video memory at 3840x2160, or about 500 MB with FusionFix's dev
   builds.
+- **Definition.** FusionFix's final composite shader gets 1.2.0.59's blur and depth of field back, each behind its
+  own switch. Above 720p they can be scaled so the picture is as soft as the original was at 720p. The same shader
+  file draws MSAA's edge blend, so it is in the Msaa folder too; with Definition off, the edge blend is all it adds.
+- **Stipple.** FusionFix's material shaders get 1.2.0.59's stipple cut back, and the mod binds the original stipple
+  texture, read one dot per pixel as 1.2.0.59 reads it. The edge of the phone is the one exception: it keeps
+  FusionFix's smooth rim. With `Scale=1` the dots are drawn as large as a pixel of a 720p screen wherever
+  the game draws at the screen's size, which is how coarse they are on the Xbox 360.
+- **Shadows.** The mod loads 1.0.4.0's shadow code into the game and links it to 1.2.0.59, replacing the cascade
+  shadows. FusionFix's shaders are changed to read the 1.0.4.0 shadow maps.
 
 ## Building
 

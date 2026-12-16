@@ -1,6 +1,8 @@
 /*
  * GTAIV.GraphicsRestore - definition: 1.2.0.59's Definition Off blur (static blur, stipple smoothing) and its depth
- * of field, in FusionFix's final composite.
+ * of field, in FusionFix's final composite - and the composite's part of the Xbox 360's MSAA, the edge blend
+ * (c197.w, from msaa/msaa.c), which is why this file also runs for [Msaa] with [Definition] Enabled = 0: then every
+ * option below counts as 0 and the picture is FusionFix's but for that blend.
  *
  * What 1.2.0.59 does
  *   With Definition Off, its final composite (rage_postfx, the GTACompositePostFx passes) reads 4 bilinear taps of
@@ -45,6 +47,10 @@
  *     the per-pixel test catches them at any resolution).
  *   - StippleBlurScale = 1: the taps scaled, the test still on single pixels: about as many pixels as at 720p are
  *     replaced, by averages 720p pixels wide - detail finer than a 720p pixel looks smeared.
+ *   - StippleBlurScale = 2: the taps scaled and the test as a 720p screen makes it: the brightness compared with
+ *     the taps is the average of the s x s texels round the pixel - the 720p pixel it would be part of - not the
+ *     pixel's own, so about as much of the picture is replaced as on the Xbox 360's 720p screen. The box moves with
+ *     the pixel (no grid), so what is replaced blends into what is not.
  *   - DepthOfFieldScale = 1: the depth of field's taps scaled - the depth of field 1.2.0.59 has at 720p.
  *
  * Definition On or Off
@@ -82,11 +88,14 @@
  * thread only reads the answers.
  *
  * Settings ([Definition] in GTAIV.GraphicsRestore.ini, read once at start-up):
- *   Enabled              1: the changes below (they need the Definition folder's file)   0: the mod changes nothing
+ *   Enabled              1: the changes below (they need the Definition folder's file)
+ *                        0: none of them, the default. With [Msaa] on the composite's setup is still followed, and
+ *                           the Definition folder's composite still drawn, for the MSAA edge blend alone: every
+ *                           option below counts as 0, so the picture is FusionFix's but for that blend.
  *   StaticBlur           0: none, as the 360 (c197.z = 0)                    1: the static blur, as 1.2.0.59 on PC
  *   StaticBlurScale      1: as at 720p                                       0: per pixel, as 1.2.0.59
- *   StippleBlur          1: stipple smoothing, as 1.2.0.59                   0: none (c196.z = 0)
- *   StippleBlurScale     0: per pixel, as 1.2.0.59                           1: taps as at 720p
+ *   StippleBlur          1: stipple smoothing, as 1.2.0.59                   0: none (c196.z = 0), the default
+ *   StippleBlurScale     0: per pixel, as 1.2.0.59    1: taps as at 720p     2: and the test as at 720p, as the 360
  *   DepthOfField         1: 1.2.0.59's (FusionFix's menu switches it)        0: FusionFix's (c107.x = 0)
  *   DepthOfFieldScale    1: as at 720p                                       0: per pixel, as 1.2.0.59
  *   DepthOfFieldHaloFix  1: no halo round sharp objects (not 1.2.0.59)       0: as 1.2.0.59
@@ -99,12 +108,15 @@
 #define DOFBLUR_SET_CALL  0x930391    /* composite setup: the effect variable set (436d70) of dofBlur */
 #define EFFECT_VAR_SET    0x436d70
 #define DEVICE            0x17ed8d8   /* pointer to the game's IDirect3DDevice9 */
-#define FIRST_CONSTANT    150         /* c150-c158: static blur, tap D x 9 reads; c160-c195: stipple smoothing, */
-#define N_CONSTANTS       48          /* 4 taps x 9 reads; c196, c197: their controls (c159: unused, 0) */
-#define STATIC_READS      0           /* index of c150 */
-#define STIPPLE_READS     10          /* index of c160 */
-#define STIPPLE_CONTROL   46          /* c196 */
-#define STATIC_CONTROL    47          /* c197 */
+#define FIRST_CONSTANT    143         /* c143-c146: the 720p test's centre reads; c147: its control; */
+#define N_CONSTANTS       55          /* c150-c158: static blur, tap D x 9 reads; c160-c195: stipple smoothing, */
+                                      /* 4 taps x 9 reads; c196, c197: their controls (c148, c149, c159: unused, 0) */
+#define CENTRE_READS      0           /* index of c143 */
+#define CENTRE_CONTROL    4           /* c147: (720p test on, K >= 2, 0, 0) */
+#define STATIC_READS      7           /* index of c150 */
+#define STIPPLE_READS     17          /* index of c160 */
+#define STIPPLE_CONTROL   53          /* c196 */
+#define STATIC_CONTROL    54          /* c197 */
 /* the depth of field's, set in three runs of registers no other shader reads: c106-c109, c114-c117, c121-c122 */
 #define DOF_FIRST_A       106         /* c106: the game's dofBlur; c107: control; c108, c109: offset -1.5 */
 #define DOF_FIRST_B       114         /* c114, c115: offset -0.5; c116, c117: offset 0.5 */
@@ -116,8 +128,13 @@ static u8 read_option(const char *key, u8 fallback) {
     return GetPrivateProfileIntA("Definition", key, fallback, g_ini_path) != 0;
 }
 
+static u8 read_level(const char *key, u8 fallback, u8 highest) {
+    u32 v = GetPrivateProfileIntA("Definition", key, fallback, g_ini_path);
+    return v > highest ? highest : (u8)v;
+}
+
 int definition_enabled(void) {
-    return read_option("Enabled", 1);
+    return read_option("Enabled", 0);
 }
 
 /* ---------------------------------------------------------------- the Definition folder's files
@@ -139,6 +156,7 @@ static u32 definition_files_in_place(const char **first_other, const char **firs
 
 static u8 g_files_ok;                                 /* the Definition folder's files are in place */
 static u8 g_installed;                                /* the composite's setup is hooked */
+static u8 g_edge_only;                                /* Enabled = 0 with [Msaa] on: for the MSAA edge blend alone */
 
 /* 1 when the composite draws the Definition folder's block (MSAA's edge blend is part of it) */
 int definition_composite_ready(void) {
@@ -154,8 +172,9 @@ static void check_definition_files(int enabled) {
     } else if (enabled) {
         log_text("the mod's Definition folder: update\\");
         log_text(other);
-        log_text(" is missing from the game's update folder or another version - copy the Definition folder's "
-                 "update folder into the game folder; without it Definition stays FusionFix's\r\n");
+        log_text(" is missing from the game's update folder or another version - copy the Msaa or the Definition "
+                 "folder's update folder into the game folder (both have it); without it ");
+        log_text(g_edge_only ? "there is no MSAA\r\n" : "Definition stays FusionFix's\r\n");
     } else if (n) {
         log_text("the mod's Definition folder: update\\");
         log_text(in_place);
@@ -261,6 +280,24 @@ static float spread(u8 scaled, u32 h) {
     return s > 7.0f ? 7.0f : s;                       /* 5040p: as far as the 16 texels of axis_box reach */
 }
 
+/* the 720p test: the average of the box s texels wide round the pixel - the 720p pixel it would be part of - as up
+   to 2 x 2 reads, from c143; returns K */
+static u32 g_centre_k;
+static u32 centre_reads(float s) {
+    static const u8 slot_xy[4][2] = {{0, 0}, {0, 1}, {1, 0}, {1, 1}};
+    axis_reads x;
+    axis_box(0.0f, s * 0.5f, 2, &x);                  /* the same along both axes */
+    for (u32 slot = 0; slot < 4; slot++) {
+        u32 i = slot_xy[slot][0], j = slot_xy[slot][1];
+        if (i >= x.n || j >= x.n) continue;           /* weight 0 */
+        float *c = g_constants[CENTRE_READS + slot];
+        c[0] = x.pos[i];
+        c[1] = x.pos[j];
+        c[2] = x.weight[i] * x.weight[j];
+    }
+    return x.n;
+}
+
 /* The depth of field's taps, read separably: for each of the 4 offsets along an axis (-1.5, -0.5, 0.5, 1.5) its reads
    (positions, weights: two registers); a tap reads every pair of its x offset's and its y offset's reads. */
 static float g_dof_a[4][4], g_dof_b[4][4], g_dof_c[4][4];   /* c106-c109, c114-c117, c121-c124 */
@@ -293,15 +330,20 @@ static void work_out_dof(u32 h) {
     g_dof_a[1][0] = 0.0f;                             /* per frame: FusionFix's menu (definition_before_composite) */
     g_dof_a[1][1] = g_dof_k >= 2 ? 1.0f : 0.0f;
     g_dof_a[1][2] = g_dof_k >= 3 ? 1.0f : 0.0f;
-    g_dof_a[1][3] = g_dof_scale != g_stipple_blur_scale ? 1.0f : 0.0f;   /* the taps differ: outliers too */
+    g_dof_a[1][3] = g_dof_scale != (g_stipple_blur_scale != 0) ? 1.0f : 0.0f;   /* the taps differ: outliers too */
 }
 
 static void work_out_reads(u32 h) {
     memset(g_constants, 0, sizeof g_constants);
+    if (g_stipple_blur_scale == 2) {
+        g_centre_k = centre_reads(spread(1, h));
+        g_constants[CENTRE_CONTROL][0] = 1.0f;
+        g_constants[CENTRE_CONTROL][1] = g_centre_k >= 2 ? 1.0f : 0.0f;
+    }
     g_static_k = tap_reads(3, spread(g_static_blur_scale, h), STATIC_READS);   /* tap D */
     g_stipple_k = 1;
     for (u32 t = 0; t < 4; t++) {
-        u32 k = tap_reads(t, spread(g_stipple_blur_scale, h), STIPPLE_READS + 9 * t);
+        u32 k = tap_reads(t, spread(g_stipple_blur_scale != 0, h), STIPPLE_READS + 9 * t);
         if (k > g_stipple_k) g_stipple_k = k;
     }
     control(STATIC_CONTROL, g_static_k, g_static_blur);
@@ -320,6 +362,14 @@ static void log_spread(const char *what, u8 on, u8 scaled, u32 k, u32 h) {
     log_text(what);
     if (!on) {
         log_text(" off");
+    } else if (scaled == 2) {
+        log_text(" scaled x");
+        log_scale(h);
+        log_text(", tested as at 720p (");
+        log_dec(k * k);
+        log_text(" reads per tap, ");
+        log_dec(g_centre_k * g_centre_k);
+        log_text(" for the test)");
     } else if (!scaled || k == 1) {
         log_text(" per pixel, as 1.2.0.59 (1 read per tap)");
     } else {
@@ -474,9 +524,13 @@ __attribute__((used)) void definition_before_composite(void *postfx, const float
         log_dec(w);
         log_text("x");
         log_dec(h);
-        log_spread(": static blur", g_static_blur, g_static_blur_scale, g_static_k, h);
-        log_spread(", stipple smoothing", g_stipple_blur, g_stipple_blur_scale, g_stipple_k, h);
-        log_spread(", depth of field", g_dof, g_dof_scale, g_dof_k, h);
+        if (g_edge_only) {
+            log_text(": FusionFix's, with the MSAA edge blend ([Definition] Enabled = 0)");
+        } else {
+            log_spread(": static blur", g_static_blur, g_static_blur_scale, g_static_k, h);
+            log_spread(", stipple smoothing", g_stipple_blur, g_stipple_blur_scale, g_stipple_k, h);
+            log_spread(", depth of field", g_dof, g_dof_scale, g_dof_k, h);
+        }
         log_text("\r\n");
         log_flush();
     }
@@ -550,7 +604,7 @@ static const char *const g_dof_names[6] = {"Off", "Cutscenes Only", "Low", "Medi
 
 void definition_background(void) {
     static u8 checked;
-    if (!g_composites_seen) return;
+    if (!g_composites_seen || g_edge_only) return;    /* edge blend alone: nothing of FusionFix's menu is needed */
     read_ff_menu();
     if (g_ff_filter) g_ff_definition = g_menu_definition ? 1 : 0;
     if (g_dof) {
@@ -589,10 +643,29 @@ static const u8 g_dofblur_set_code[] = {
 };
 
 int definition_init(void) {
+    g_edge_only = !definition_enabled();
+    if (g_edge_only) {                                /* every option 0: FusionFix's picture, but for the edge blend */
+        log_text("Enabled = 0: Definition and the depth of field are left as they are - FusionFix's own; the "
+                 "Definition folder's composite is used for the MSAA edge blend alone\r\n");
+        check_definition_files(1);
+        if (!expect_code(DOFBLUR_SET_CALL - sizeof g_dofblur_set_code, g_dofblur_set_code,
+                         sizeof g_dofblur_set_code, "composite dofBlur set") ||
+            !calls_to(DOFBLUR_SET_CALL, EFFECT_VAR_SET)) {
+            log_text("definition: the composite's setup is not as expected (another version or another mod)\r\n");
+            return 0;
+        }
+        if (!g_files_ok) return 0;
+        g_effect_var_set = CE(EFFECT_VAR_SET);
+        work_out_reads(720);
+        patch_call(DOFBLUR_SET_CALL, (void *)dofblur_set_thunk);
+        log_text("definition: the composite's setup is followed for the MSAA edge blend\r\n");
+        g_installed = 1;
+        return 1;
+    }
     g_static_blur = read_option("StaticBlur", 0);
     g_static_blur_scale = read_option("StaticBlurScale", 1);
-    g_stipple_blur = read_option("StippleBlur", 1);
-    g_stipple_blur_scale = read_option("StippleBlurScale", 0);
+    g_stipple_blur = read_option("StippleBlur", 0);
+    g_stipple_blur_scale = read_level("StippleBlurScale", 0, 2);
     g_dof = read_option("DepthOfField", 1);
     g_dof_scale = read_option("DepthOfFieldScale", 1);
     g_dof_halo = read_option("DepthOfFieldHaloFix", 1);

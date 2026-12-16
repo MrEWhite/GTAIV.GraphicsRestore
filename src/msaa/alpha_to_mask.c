@@ -10,12 +10,14 @@
  * samples, averaged by the edge pass, give the soft-edged foliage of the 360.
  *
  * Direct3D 9 has no way for a shader to pick the samples it covers, so the mod draws each such draw twice, one sample
- * each (D3DRS_MULTISAMPLEMASK 1, then 2, or the other way round), with c138 = (1, the sample's 0.5 or 1.0, 0, 0): the
+ * each (D3DRS_MULTISAMPLEMASK 1, then 2, or the other way round), with c138 = (1, the sample's 0.5 or 1.0, h, 0): the
  * Msaa folder's shaders (tools/build_a2m.py: FusionFix's, or the Stipple folder's, with the 360's cut put in) then cut
  * where the 360 leaves the sample uncovered, and switch their own alpha cuts and stipple off; alpha test off for those
  * draws. With c138 = 0 - every other draw, and always without MSAA - the shaders are exactly the ones they were made
  * from (checked for every program by the build), so the files change nothing for the mod's other features or
  * without MSAA.
+ * h in c138.z is 0.5 / the size of a cell of the 360's 2x2 dither in screen pixels: 0.5 for a cell a pixel, or with
+ * AlphaToMaskScale = 1 a cell the size of a 720p screen's pixel (height / 720 pixels), as on the 360's 720p screen.
  *
  * Which draws: in the G-buffer pass, those with no blending, RT0 alpha not written (colour write 7) and RT1 written
  * whole, or RT1 alpha not written and RT2 whole: the alpha-tested and the fading draws, the 360's alpha-to-mask draws
@@ -34,7 +36,7 @@
 #include "msaa_files.h"
 #include "../shadows/shadows.h"
 
-#define SWITCH            138         /* c138: (1, the sample's alpha base, 0, 0) for the 360's cut, 0 otherwise */
+#define SWITCH            138         /* c138: (1, the sample's alpha base, h, 0) for the 360's cut, 0 otherwise */
 
 static u8 g_wanted;                                   /* AlphaToMask = 1 and the files are in place */
 static u8 g_hooked;                                   /* the device's methods are followed */
@@ -54,6 +56,8 @@ static u32 g_alpha_test, g_alpha_blend, g_sample_mask;
 static u32 g_colour_write[3];                         /* of render targets 0, 1 and 2 (bits: red, green, blue, alpha) */
 static void *g_pixel_shader;
 static u32 g_dev_alpha_test, g_dev_sample_mask;
+static u8 g_scale;                                    /* AlphaToMaskScale */
+static float g_half_step = 0.5f;                      /* c138.z: 0.5 / the dither cell's size in pixels */
 static u8 g_dev_sample;                               /* 0: c138 = 0; 1 or 2: c138 for that sample (mask 1 or 2) */
 static u32 g_draws_doubled, g_passes_with;
 
@@ -131,6 +135,11 @@ int a2m_init(void) {
         log_text("alpha-to-mask: off (AlphaToMask = 0) - the alpha cuts and stipple are as without MSAA\r\n");
         return 0;
     }
+    g_scale = GetPrivateProfileIntA("Msaa", "AlphaToMaskScale", 0, g_ini_path) != 0;
+    log_text("AlphaToMaskScale = ");
+    log_dec(g_scale);
+    log_text(g_scale ? ": a cell of the dither is a 720p screen's pixel, as the Xbox 360's\r\n"
+                     : ": a cell of the dither is a screen pixel\r\n");
     g_wanted = (u8)files_in_place();
     return g_wanted;
 }
@@ -177,7 +186,7 @@ static int program_has_cut(void *ps) {
 /* From now on the device draws only sample 'sample' (1 or 2: the sample mask's bit), with the 360's cut for it: the
    first sample is covered from alpha 0.5, the second from 1.0 (less the dither). */
 static void set_sample(void *dev, u8 sample) {
-    float on[4] = {1.0f, sample == 1 ? 0.5f : 1.0f, 0.0f, 0.0f};
+    float on[4] = {1.0f, sample == 1 ? 0.5f : 1.0f, g_half_step, 0.0f};
     g_set_constant(dev, SWITCH, on, 1);
     g_set_render_state(dev, D3DRS_MULTISAMPLEMASK, sample);
     g_dev_sample_mask = sample;
@@ -326,8 +335,10 @@ void a2m_device(void *dev) {
 }
 
 /* the 2x targets were just bound for the game's G-buffer: the states as the device has them */
-void a2m_begin(void *dev) {
+void a2m_begin(void *dev, u32 height) {
     if (!g_hooked) return;
+    float s = g_scale ? pixels_per_720p(height) : 1.0f;
+    g_half_step = s == 1.0f ? 0.5f : 0.5f / s * CELL_NUDGE;
     dev_get_render_state(dev, D3DRS_ALPHATESTENABLE, &g_alpha_test);
     dev_get_render_state(dev, D3DRS_ALPHABLENDENABLE, &g_alpha_blend);
     dev_get_render_state(dev, D3DRS_MULTISAMPLEMASK, &g_sample_mask);

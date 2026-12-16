@@ -18,8 +18,9 @@
  * 3840x2160 with FusionFix 5.1.2, about 500 MB with its dev builds (their fourth target is four times the size). Per frame: the copies (about half a
  * millisecond of GPU time at 3840x2160) and one wait on the render thread for DXVK's command thread to catch up
  * (FlushRenderingCommands, as FusionFix's upscalers do).
- * The composite's mask blend is the Definition folder's (definition.c, c197.w): MSAA needs [Definition] Enabled = 1
- * and its files.
+ * The composite's mask blend is the Definition folder's (definition.c, c197.w): MSAA needs that folder's file,
+ * rage_postfx.fxc, which the Msaa folder has too. With
+ * [Definition] Enabled = 0 the composite's setup is followed for the edge blend alone.
  * Device reset: the 2x targets are the device's (default pool), released in the game's device-lost callbacks and
  * made again at the next G-buffer.
  *
@@ -28,6 +29,7 @@
  * Settings ([Msaa] in GTAIV.GraphicsRestore.ini, read once at start-up):
  *   Enabled                    1: the 360's 2x MSAA (FusionFix's Graphics API Vulkan only)   0: the mod changes nothing
  *   AlphaToMask                1: the 360's alpha-to-mask (the Msaa folder's files)   0: off (alpha_to_mask.c)
+ *   AlphaToMaskScale           0: its dither per screen pixel       1: per 720p screen's pixel, as the 360's
  *   EdgeBlurWithDefinitionOn   1: the edge blend with Definition On too (the 360 has no Definition option; without
  *                              it the MSAA G-buffer has no anti-aliasing)   0: only with Definition Off
  */
@@ -35,6 +37,7 @@
 #include "../core/d3d9.h"
 #include "vk_resolve.h"
 #include "../definition/definition.h"
+#include "../stipple/stipple.h"
 
 #define WRAPPER_VTABLE    0xfca26c
 #define WRAPPER           0x17ed8d8   /* the game's device wrapper; the real device at +0x11ac */
@@ -343,7 +346,7 @@ static void begin_pass(void *w) {
     if (!g_surf[GB_DEPTH] || g_bound_depth != g_surf[GB_DEPTH]) return;
     if (!g_vkr && !make_targets()) return;
     bind(w, g_ms, g_ms_depth);
-    a2m_begin(real_device());
+    a2m_begin(real_device(), g_h);
     g_swapped = 1;
 }
 
@@ -414,12 +417,13 @@ int msaa_init(void) {
     log_dec(g_edge_with_definition_on);
     log_text("\r\n");
     if (!definition_composite_ready()) {
-        log_text("msaa: the edge blend is drawn by the Definition folder's composite - set [Definition] Enabled=1 and "
-                 "copy the Definition folder's files\r\n");
+        log_text("msaa: the edge blend is drawn by rage_postfx.fxc - copy the Msaa folder's update folder for your "
+                 "FusionFix into the game folder ([Definition] Enabled can stay 0)\r\n");
         return 0;
     }
     a2m_init();
-    if (*(u32 *)CE(WRAPPER_VTABLE + 4 * DEV_SET_RENDER_TARGET) != CE(0x4216d0) ||
+    u32 set_rt = *(u32 *)CE(WRAPPER_VTABLE + 4 * DEV_SET_RENDER_TARGET);   /* the game's, or the stipple's own */
+    if ((set_rt != CE(0x4216d0) && set_rt != (u32)stipple_render_target_hook()) ||
         *(u32 *)CE(WRAPPER_VTABLE + 4 * DEV_SET_DEPTH_STENCIL_SURFACE) != CE(0x421710))
         log_text("msaa: the device wrapper's SetRenderTarget / SetDepthStencilSurface are another mod's already - "
                  "called in turn\r\n");

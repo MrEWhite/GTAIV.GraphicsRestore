@@ -24,7 +24,7 @@ typedef void *HANDLE;
 typedef int BOOL;
 
 #define GR_NAME    "GTAIV.GraphicsRestore"
-#define GR_VERSION "0.1.1"
+#define GR_VERSION "0.2.0"
 #define FUSIONFIX_ASI "GTAIV.EFLC.FusionFix.asi"    /* the mod only starts when FusionFix is loaded */
 
 /* ---------------------------------------------------------------- Windows (kernel32) */
@@ -136,6 +136,14 @@ int mod_file_listed(const mod_file *release, const mod_file *dev, u32 n, const c
 
 /* ---------------------------------------------------------------- game addresses */
 extern u32 g_ce_delta;                                /* where the exe was loaded - 0x400000 */
+/* How many screen pixels a pixel of a 720p screen is, for a screen this high (1 to 7), and the factor a scaled
+   pixel position is nudged up by so that a whole pixel never lands on the edge of two cells by rounding. */
+static inline float pixels_per_720p(u32 height) {
+    float s = (float)height / 720.0f;
+    return s < 1.0f ? 1.0f : s > 7.0f ? 7.0f : s;
+}
+#define CELL_NUDGE 1.00006103515625f                  /* 1 + 2^-14 */
+
 #define CE(address) ((u32)(address) + g_ce_delta)     /* 1.2.0.59 address -> address in this process */
 #define VT(object, slot) ((*(void ***)(object))[slot]) /* entry 'slot' of the object's virtual function table */
 u32 module_size(const u8 *module);                    /* SizeOfImage of a loaded module */

@@ -1,6 +1,8 @@
 /*
- * GTAIV.GraphicsRestore - definition: 1.2.0.59's Definition Off blur (static blur and stipple smoothing).
- * What the core (core/core.c) calls in this part of the mod.
+ * GTAIV.GraphicsRestore - definition: the final composite. 1.2.0.59's Definition Off blur (static blur and stipple
+ * smoothing) and depth of field ([Definition]), and the MSAA edge blend, which is drawn there too ([Msaa], whether
+ * [Definition] is on or not).
+ * What the core (core/core.c) and msaa/ call in this part of the mod.
  */
 #ifndef GR_DEFINITION_H
 #define GR_DEFINITION_H
@@ -8,9 +10,11 @@
 
 int definition_enabled(void);         /* [Definition] Enabled: 0 = the mod leaves Definition alone */
 void definition_off(void);            /* Enabled = 0: changes nothing in the game; checks what is left to undo */
-int definition_init(void);            /* start-up: checks the game's code and installs; 0 = nothing was patched */
+int definition_init(void);            /* start-up: checks the game's code and installs; 0 = nothing was patched.
+                                         With Enabled = 0 (core.c calls it then for [Msaa]): the edge blend alone */
 void definition_background(void);     /* on the background thread, about 4 times a second (core.c) */
-u8 *find_ff_filter(void);
-int definition_composite_ready(void); /* the Definition folder's composite is drawn (msaa needs it) */             /* FusionFix's stipple filter flag, or 0 (definition.c; also the test harness) */
+u8 *find_ff_filter(void);             /* FusionFix's stipple filter flag, or 0 (definition.c; also the test harness) */
+int definition_composite_ready(void); /* rage_postfx.fxc is the mod's and the composite's setup is followed: the
+                                         edge blend can be drawn (msaa needs it) */
 
 #endif
