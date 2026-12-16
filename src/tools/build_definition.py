@@ -42,8 +42,9 @@ c150-c197):
                           the stipple smoothing's (then an outlier, the stipple taps' average, is blended too)
   c108/c109, c114/c115,   the depth of field's reads along one axis, for the tap offsets -1.5, -0.5, 0.5 and 1.5:
   c116/c117, c121/c122    (position 0, 1, 2, 0) in texels and (weight 0, 1, 2, 0); a tap reads every pair
-  c123                    the boxes' centres in whole texels, for the offsets -1.5, -0.5, 0.5, 1.5 (halo fix)
-  c124                    (halo fix on, its scale (4), 0, 0): nearer taps count by their blur against the pixel's
+  c124                    (halo fix on, 1, 31/64, -31/64): every read counts by its own blur against the pixel's;
+                          z, w: how far from the read its distances are read, in texels (dof_tap_lines); c123 is
+                          not used
   All off (c196.z = c197.z = c107.x = 0) leave FusionFix's composite exactly as it was (r3 is copied by cmp).
 
 Depth of field (c107.x != 0, which the mod sets from FusionFix's Depth of Field menu: any setting but Off, as its own
@@ -52,7 +53,8 @@ an outlier is blended with the average of the 4 taps by f^2, f = min(dofBlur.z, 
 max(d - dofDist.w - dofDist.y / 2, 0) / dofDist.z)), d the pixel's distance - 1.2.0.59's operations in its order
 (ps12: "lrp r3.xyz" spelled out as mul/mad, as it does). The taps have their own reads (c108-c122), per pixel at
 1.2.0.59's offsets (K = 1) or spread like the others (K up to 3); f^2 = 0 reads nothing and leaves the pixel as it
-was. The distance is FusionFix's: its log depth (c209), read from s1, which FusionFix binds to its copy of the depth
+was. With the halo fix (c124.x != 0, not 1.2.0.59) every read of a tap counts only as far as the place it is read
+from is blurred itself (dof_tap_lines). The distance is FusionFix's: its log depth (c209), read from s1, which FusionFix binds to its copy of the depth
 from before the transparent objects (EnablePreAlphaDepth, so the depth of field works through windows), measured
 along the view ray when its volumetric fog is on (c210.y), as its own depth of field pass does (dof_coc: v1 the view
 ray, the composite's texcoord1).
@@ -84,9 +86,7 @@ DOF_BLUR = 'c106'                       # the game's dofBlur (the effect's is ha
 DOF_CONTROL = 'c107'                    # (on, K >= 2, K = 3, 0)
 DOF_AXIS = {-1.5: ('c108', 'c109'), -0.5: ('c114', 'c115'), 0.5: ('c116', 'c117'), 1.5: ('c121', 'c122')}
 DOF_DEF = 'def c14, 9.99999997e-07, 0, 0, 0'   # FusionFix's dof_coc 1e-6, in a register no composite reads
-DOF_CENTRES = 'c123'                    # where each offset's box is centred, in whole texels (x: -1.5 .. w: 1.5)
-DOF_HALO = 'c124'                       # (halo fix on, scale, 0, 0)
-DOF_COMP = {-1.5: 'x', -0.5: 'y', 0.5: 'z', 1.5: 'w'}
+DOF_HALO = 'c124'                       # (halo fix on, 1, 31/64, -31/64); c123 is reserved (unused)
 TAPS = ((-0.5, -1.5), (1.5, -0.5), (0.5, 1.5), (-1.5, 0.5))   # A, B, C, D: 1.2.0.59's offsets in texels
 EDGE_CONTROL = 'c197.w'                 # the 2x MSAA edge blend: 0 off, 1 on, 2 on with Definition Off only
 # 1.2.0.59's composite constants for the mask blend (its c4, c3 and c7), in registers no composite reads
@@ -133,27 +133,6 @@ def static_lines():
     return out
 
 
-def dof_tap_lines(t):
-    """tap t for the depth of field: the reads along x of its x offset times those along y of its y offset, from
-    c108-c122; one constant register per instruction"""
-    (px, wx), (py, wy) = DOF_AXIS[TAPS[t][0]], DOF_AXIS[TAPS[t][1]]
-    acc = TAP_REG[t]
-
-    def read(i, j, first):
-        return [f'mov r24.x, {px}.{"xyz"[i]}', f'mov r24.y, {py}.{"xyz"[j]}', 'mad r24.xy, c76, r24, v0',
-                'texld r25, r24, s2', f'mov r26.x, {wx}.{"xyz"[i]}', f'mul r26.x, r26.x, {wy}.{"xyz"[j]}',
-                f'mul {acc}.xyz, r25, r26.x' if first else f'mad {acc}.xyz, r25, r26.x, {acc}']
-    out = read(0, 0, True) + [f'if_ne {DOF_CONTROL}.y, c1.x']
-    for i, j in ((0, 1), (1, 0), (1, 1)):
-        out += read(i, j, False)
-    out.append(f'if_ne {DOF_CONTROL}.z, c1.x')
-    for i, j in ((0, 2), (1, 2), (2, 0), (2, 1), (2, 2)):
-        out += read(i, j, False)
-    out += ['endif', 'endif',
-            f'dp3 r26.x, {acc}, {acc}', 'rcp r26.x, r26.x', f'cmp {acc}.xyz, -r26.x_abs, c1.x, {acc}']
-    return out
-
-
 def f2_lines(d, out):
     """1.2.0.59's f^2 of distance d (register.component) into out (register.component); uses r26.yzw"""
     return [f'add r26.y, {d}, -c78.w', 'mov r26.w, c2.z', 'mad r26.y, c78.y, -r26.w, r26.y',
@@ -162,23 +141,47 @@ def f2_lines(d, out):
             f'mul {out}, r26.y, r26.y']
 
 
-def halo_lines():
-    """Halo fix (c124.x != 0, not 1.2.0.59): a tap nearer than the pixel counts only as far as it is blurred itself:
-    weight w = sat(c124.y * f^2 of the tap's distance / f^2 of the pixel's), both straight-ahead distances, the tap's
-    read at its box's centre (c123); the rest of the tap is the pixel itself. A sharp object in front of a blurred
-    background then lends the background nothing of itself (no halo round it); taps as far or further, and nearer
-    ones blurred at least 1 / c124.y as much as the pixel, count whole (w = 1)."""
-    out = [f'if_ne {DOF_HALO}.x, c1.x']
-    out += f2_lines('r28.x', 'r28.y')               # the pixel's, straight ahead
-    out += ['max r28.y, r28.y, c14.x', 'rcp r28.w, r28.y', f'mul r28.w, r28.w, {DOF_HALO}.y']
-    for t in range(4):
-        acc = TAP_REG[t]
-        cx, cy = DOF_COMP[TAPS[t][0]], DOF_COMP[TAPS[t][1]]
-        out += [f'mov r24.x, {DOF_CENTRES}.{cx}', f'mov r24.y, {DOF_CENTRES}.{cy}', 'mad r24.xy, c76, r24, v0',
-                'texld r25, r24, s1', 'pow r26.x, c209.z_abs, r25.x', 'mul r26.x, r26.x, c209.w']
-        out += f2_lines('r26.x', 'r30.x')
-        out += ['mul_sat r30.x, r30.x, r28.w', f'lrp {acc}.xyz, r30.x, {acc}, r3']
-    out.append('endif')
+def dof_tap_lines(t, halo):
+    """tap t for the depth of field: the reads along x of its x offset times those along y of its y offset, from
+    c108-c122; one constant register per instruction.
+    Halo fix (halo, not 1.2.0.59): a read counts only as far as the place it is read from is blurred itself: by
+    w = sat(c124.y * f^2 there / f^2 of the pixel) (r28.w = c124.y / the pixel's f^2, both distances straight
+    ahead); the rest of the read is the pixel itself (r3). A sharp object in front of a blurred background then
+    lends the background nothing of itself - no halo round it - and one that is blurred a little lends a little, as
+    much as the background lends it; reads as far or further count whole (w = 1).
+    A read is a bilinear one, of up to 2 x 2 texels, and FusionFix's depth sampler a point sampler, so the distance
+    is read at the texels the read covers, 31/64 of a texel (c124.z, w) from it along both axes (r18 = TexelSize *
+    (z, z, z, w)): at the two ends of one diagonal - a texel of every column and every row - and, with fewer than
+    3 x 3 reads a tap (K < 3, c107.z = 0: each read is a larger share of the tap), at the other diagonal's too.
+    The nearest of them counts (the smallest log depth: FusionFix's c209.z is far / near, above 1)."""
+    (px, wx), (py, wy) = DOF_AXIS[TAPS[t][0]], DOF_AXIS[TAPS[t][1]]
+    acc = TAP_REG[t]
+
+    def read(i, j, first, all_four=False):
+        out = [f'mov r24.x, {px}.{"xyz"[i]}', f'mov r24.y, {py}.{"xyz"[j]}']
+        out += ['mad r24.xy, c76, r24, v0', 'texld r25, r24, s2']
+        if halo:
+            out += ['add r30.xy, r24, r18', 'add r31.xy, r24, -r18']
+            out += ['texld r30, r30.xyxy, s1', 'texld r31, r31.xyxy, s1', 'min r31.x, r31.x, r30.x']
+            if all_four:
+                out += [f'if_eq {DOF_CONTROL}.z, c1.x',
+                        'add r30.xy, r24, r18.zwzw', 'texld r30, r30.xyxy, s1', 'min r31.x, r31.x, r30.x',
+                        'add r30.xy, r24, -r18.zwzw', 'texld r30, r30.xyxy, s1', 'min r31.x, r31.x, r30.x',
+                        'endif']
+            out += ['pow r31.x, c209.z_abs, r31.x', 'mul r31.x, r31.x, c209.w']
+            out += f2_lines('r31.x', 'r30.x')
+            out += ['mul_sat r30.x, r30.x, r28.w', 'lrp r25.xyz, r30.x, r25, r3']
+        out += [f'mov r26.x, {wx}.{"xyz"[i]}', f'mul r26.x, r26.x, {wy}.{"xyz"[j]}',
+                f'mul {acc}.xyz, r25, r26.x' if first else f'mad {acc}.xyz, r25, r26.x, {acc}']
+        return out
+    out = read(0, 0, True, True) + [f'if_ne {DOF_CONTROL}.y, c1.x']
+    for i, j in ((0, 1), (1, 0), (1, 1)):
+        out += read(i, j, False, True)
+    out.append(f'if_ne {DOF_CONTROL}.z, c1.x')
+    for i, j in ((0, 2), (1, 2), (2, 0), (2, 1), (2, 2)):
+        out += read(i, j, False)
+    out += ['endif', 'endif',
+            f'dp3 r26.x, {acc}, {acc}', 'rcp r26.x, r26.x', f'cmp {acc}.xyz, -r26.x_abs, c1.x, {acc}']
     return out
 
 
@@ -200,9 +203,16 @@ def dof_lines():
            'if_ne r16.x, c1.x',
            'mov r26.w, c2.y', f'cmp r16.w, r29.x, {DOF_CONTROL}.w, r26.w',   # outlier: c107.w; otherwise 1
            'if_ne r16.w, c1.x']
+    out.append(f'if_ne {DOF_HALO}.x, c1.x')          # the halo fix: every read weighed (not 1.2.0.59)
+    out += f2_lines('r28.x', 'r28.y')               # the pixel's f^2, straight ahead
+    out += ['max r28.y, r28.y, c14.x', 'rcp r28.w, r28.y', f'mul r28.w, r28.w, {DOF_HALO}.y',
+            f'mul r18, c76.xyxy, {DOF_HALO}.zzzw']
     for t in range(4):
-        out += dof_tap_lines(t)
-    out += halo_lines()
+        out += dof_tap_lines(t, True)
+    out.append('else')                              # 1.2.0.59's
+    for t in range(4):
+        out += dof_tap_lines(t, False)
+    out.append('endif')
     out += ['mul r16.y, r16.x, c2.x',               # 1.2.0.59: f^2 / 4 for each tap, 1 - f^2 for the pixel
             'add r16.z, -r16.x, c2.y',
             'mul r17.xyz, r21, r16.y', 'mad r17.xyz, r3, r16.z, r17', 'mad r17.xyz, r22, r16.y, r17',

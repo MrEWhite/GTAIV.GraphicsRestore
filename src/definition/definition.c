@@ -77,10 +77,11 @@
  *     the depth of field's taps too, as 1.2.0.59's outlier is the average of its depth of field's taps.
  *   - Halo fix (DepthOfFieldHaloFix = 1, not 1.2.0.59): 1.2.0.59 blends a distant pixel with its taps even where
  *     they fall on a sharp object in front of it, so the object's colour spreads onto the blurred background round
- *     it (by a 720p pixel or two; by s times that when scaled). With the fix a tap counts only as far as it is
- *     blurred itself: by sat(4 * f^2 of its distance / f^2 of the pixel's) - whole from a quarter of the pixel's
- *     blur up, so a blurred object in front still spreads over the background as in 1.2.0.59. The distances are
- *     read at the taps' box centres (c123); the rest of a tap is the pixel itself.
+ *     it (by a 720p pixel or two; by s times that when scaled). With the fix every read of a tap (up to 3 x 3 a
+ *     tap) counts only as far as the place it is read from is blurred itself: by sat(f^2 there / f^2 of the pixel),
+ *     taking the nearest of the texels the read covers (tools/build_definition.py: dof_tap_lines); the rest of the
+ *     read is the pixel itself. A sharp object lends the background nothing, one blurred a little lends a little -
+ *     as much as the background lends it, so an edge is blurred alike on both sides.
  *
  * FusionFix's menu options (Definition, Depth of Field) are read on the background thread every 250 ms; the render
  * thread only reads the answers.
@@ -117,7 +118,7 @@
 /* the depth of field's, set in three runs of registers no other shader reads: c106-c109, c114-c117, c121-c122 */
 #define DOF_FIRST_A       106         /* c106: the game's dofBlur; c107: control; c108, c109: offset -1.5 */
 #define DOF_FIRST_B       114         /* c114, c115: offset -0.5; c116, c117: offset 0.5 */
-#define DOF_FIRST_C       121         /* c121, c122: offset 1.5; c123: the boxes' centres; c124: halo fix */
+#define DOF_FIRST_C       121         /* c121, c122: offset 1.5; c123: not used; c124: halo fix */
 
 static u8 g_static_blur, g_static_blur_scale, g_stipple_blur, g_stipple_blur_scale, g_dof, g_dof_scale, g_dof_halo;
 
@@ -319,13 +320,10 @@ static void work_out_dof(u32 h) {
     dof_axis(-0.5f, s, g_dof_b[0], g_dof_b[1]);
     dof_axis(0.5f, s, g_dof_b[2], g_dof_b[3]);
     dof_axis(1.5f, s, g_dof_c[0], g_dof_c[1]);
-    static const float offsets[4] = {-1.5f, -0.5f, 0.5f, 1.5f};
-    for (u32 i = 0; i < 4; i++) {                     /* the halo fix's depth reads: the boxes' centres, whole texels */
-        float c = offsets[i] * s;
-        g_dof_c[2][i] = (float)(c < 0 ? -floor_int(0.5f - c) : floor_int(c + 0.5f));   /* halves away from 0 */
-    }
-    g_dof_c[3][0] = g_dof_halo ? 1.0f : 0.0f;
-    g_dof_c[3][1] = 4.0f;                             /* a nearer tap counts whole when a quarter as blurred */
+    g_dof_c[3][0] = g_dof_halo ? 1.0f : 0.0f;         /* the halo fix: a read counts by */
+    g_dof_c[3][1] = 1.0f;                             /* 1 * the blur where it is read from / the pixel's blur, */
+    g_dof_c[3][2] = 31.0f / 64.0f;                    /* its distance the nearest of the texels it covers: read */
+    g_dof_c[3][3] = -31.0f / 64.0f;                   /* this many texels from it, along both axes */
     g_dof_a[1][0] = 0.0f;                             /* per frame: FusionFix's menu (definition_before_composite) */
     g_dof_a[1][1] = g_dof_k >= 2 ? 1.0f : 0.0f;
     g_dof_a[1][2] = g_dof_k >= 3 ? 1.0f : 0.0f;

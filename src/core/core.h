@@ -24,7 +24,7 @@ typedef void *HANDLE;
 typedef int BOOL;
 
 #define GR_NAME    "GTAIV.GraphicsRestore"
-#define GR_VERSION "0.1.0"
+#define GR_VERSION "0.1.1"
 #define FUSIONFIX_ASI "GTAIV.EFLC.FusionFix.asi"    /* the mod only starts when FusionFix is loaded */
 
 /* ---------------------------------------------------------------- Windows (kernel32) */

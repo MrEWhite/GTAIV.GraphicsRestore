@@ -16,7 +16,8 @@
  * when the device constant c198.x is 1 (no other shader of the game or FusionFix uses c198); with 0 they are exactly
  * FusionFix's. Two sets: for FusionFix 5.1.2 and for its newer (dev) builds, whose shaders differ.
  *
- * The mod puts all_stips (core/all_stips.c) on sampler 10, where 1.2.0.59 has its StippleTexture, and c198.x = 1:
+ * The mod puts all_stips (core/all_stips.c) on sampler 10, where 1.2.0.59 has its StippleTexture, with 1.2.0.59's
+ * sampler states for it (point filtering, wrap: see "sampler 10's states" below), and c198.x = 1:
  *   - wherever the game puts its StippleTexture there: the game binds it as a global texture of its effects
  *     (ac7570, from three places: when it is loaded, after a device reset, and a render callback), right then,
  *     through the game's device wrapper, so that the wrapper's records stay true;
@@ -24,6 +25,10 @@
  *     own StippleTexture there (its lookup texture), so it gets it back, with c198.x = 0, for the composite only,
  *     and all_stips again after it.
  * The tree imposter generation (shadows/trees.c) puts all_stips there for its own draw, and puts back what was there.
+ *
+ * The phone's edge is left out (not 1.2.0.59): the game softens it by drawing the phone four more times, a little to
+ * each side, with a fade of 0.25 (5c0190 - 5c0293, in the phone's draw 5bfcd0), and 1.2.0.59 stipples those like any
+ * other fading object - a rim of dots. For these four draws c198.x is 0, so they are FusionFix's: a smooth rim.
  *
  * Settings ([Stipple] in GTAIV.GraphicsRestore.ini, read once at start-up):
  *   Enabled            1: the original stipple (it needs the Stipple folder's files)   0: the mod changes nothing
@@ -45,6 +50,14 @@
 #define WRAPPER           0x17ed8d8   /* the game's device wrapper; the real device at +0x11ac */
 #define SWITCH            198         /* c198.x: 1 = the original stipple */
 #define SAMPLER           10
+#define PHONE_EDGE_BEGIN  0x5c01ad    /* the phone's draw: call ac6ef0 (fade 0.25), before its four edge draws */
+#define PHONE_EDGE_END    0x5c028e    /* and call ac6ef0 (fade 1) after them */
+#define SET_FADE          0xac6ef0    /* sets globalScalars.x (cdecl, one float) */
+#define SAMPLER_SET       0x437c40    /* the game's texture and sampler state set (437460 calls it) */
+#define STATE_CACHE       0x1b4bc70   /* + 0x34 * sampler + 4 * n: the states that set last asked for */
+#define WRAPPER_SET_STATE 0x421c23    /* the wrapper's SetSamplerState, from where it looks at its table */
+#define WRAPPER_STATES    0x17edda8   /* + 4 * (16 * sampler + state): the states the wrapper last passed on */
+#define STATE_IDS         0x106b3ec   /* + 4 * n: the Direct3D sampler state of n */
 
 static u8 g_active;                                   /* installed, with the shaders in place */
 static u8 g_ours_on;                                  /* all_stips is on sampler 10 for the scene */
@@ -165,6 +178,61 @@ static void put(void *texture, float on) {
     dev_set_pixel_shader_constant_f(w, SWITCH, c, 1);
 }
 
+/* ---------------------------------------------------------------- sampler 10's states
+   The game's set (437c40) gives a texture's sampler the states its effect variable was declared with. 1.2.0.59
+   declares the StippleTexture with point filtering and wrap: a pixel reads one dot of all_stips. FusionFix's
+   gta_im.fxc declares it with linear filtering and clamp, for its own lookup texture, and that is what sampler 10
+   has in a game with FusionFix: all_stips read like that gives every dot four pixels.
+   So all_stips goes on sampler 10 with 1.2.0.59's states, and FusionFix's texture gets back the states that were
+   there. Two tables have to stay true, as with the game's own set:
+     - the wrapper's (17edda8): the value it last passed on to the device (it drops a call that repeats it);
+     - the set's (1b4bc70): the value it last asked for, so that it only asks for what changes; the game fills it
+       with 0xcd bytes when it no longer knows. */
+enum { STATE_ADDRESS_U = 0, STATE_ADDRESS_V = 1, STATE_MAG = 4, STATE_MIN = 5, STATE_MIP = 6 };   /* n in 1b4bc70 */
+static const u8 g_state_n[] = {STATE_ADDRESS_U, STATE_ADDRESS_V, STATE_MAG, STATE_MIN, STATE_MIP};
+#define N_STATES sizeof g_state_n
+#define D3DTADDRESS_WRAP 1
+#define D3DTEXF_POINT    1
+static const u8 g_original_states[N_STATES] = {D3DTADDRESS_WRAP, D3DTADDRESS_WRAP,
+                                               D3DTEXF_POINT, D3DTEXF_POINT, D3DTEXF_POINT};
+#define WRAPPER_UNKNOWN 0xfffffffeu                   /* in the wrapper's table: nothing passed on yet */
+#define SET_UNKNOWN     0xcdcdcdcdu                   /* in the set's table */
+static u32 g_game_states[N_STATES];                   /* what the device had when all_stips went on */
+static u8 g_states_saved;
+
+static u32 *wrapper_state(u32 n) {
+    return (u32 *)CE(WRAPPER_STATES) + SAMPLER * 16 + ((const u32 *)CE(STATE_IDS))[n];
+}
+static u32 *set_state(u32 n) {
+    return (u32 *)CE(STATE_CACHE) + 13 * SAMPLER + n;
+}
+
+static void put_original_states(void) {
+    void *w = wrapper();
+    for (u32 i = 0; i < N_STATES; i++) {
+        u32 n = g_state_n[i];
+        g_game_states[i] = *wrapper_state(n);
+        dev_set_sampler_state(w, SAMPLER, ((const u32 *)CE(STATE_IDS))[n], g_original_states[i]);
+        *set_state(n) = g_original_states[i];
+    }
+    g_states_saved = 1;
+}
+
+static void put_game_states(void) {
+    if (!g_states_saved) return;
+    g_states_saved = 0;
+    void *w = wrapper();
+    for (u32 i = 0; i < N_STATES; i++) {
+        u32 n = g_state_n[i], value = g_game_states[i];
+        if (value == WRAPPER_UNKNOWN) {               /* never set: the game sets it when it next needs it */
+            *set_state(n) = SET_UNKNOWN;
+            continue;
+        }
+        dev_set_sampler_state(w, SAMPLER, ((const u32 *)CE(STATE_IDS))[n], value);
+        *set_state(n) = value;
+    }
+}
+
 static void put_ours(void) {
     void *ours = all_stips_texture(real_device());
     if (!ours) {
@@ -172,6 +240,7 @@ static void put_ours(void) {
         return;
     }
     put(ours, 1.0f);
+    put_original_states();
     g_ours_on = 1;
     if (!g_stipple_binds++) {
         g_status_due = 1;
@@ -203,6 +272,7 @@ __attribute__((used)) void stipple_before_composite(void) {
     void *ff = game_texture();
     if (!ff) return;                                  /* never: then all_stips stays, as it has been */
     put(ff, 0.0f);
+    put_game_states();
     g_ours_on = 0;
     g_swapped = 1;
 }
@@ -211,6 +281,36 @@ __attribute__((used)) void stipple_after_composite(void) {
     if (!g_swapped) return;
     g_swapped = 0;
     put_ours();
+}
+
+/* the phone's four edge draws: FusionFix's, without the stipple (c198.x = 0 for them) */
+static u8 g_phone_edge;                               /* c198.x is 0 for the phone's edge now */
+__attribute__((used)) void stipple_phone_edge(u32 begin) {
+    if (begin ? !g_ours_on : !g_phone_edge) return;
+    g_phone_edge = (u8)begin;
+    float c[4] = {begin ? 0.0f : 1.0f, 0.0f, 0.0f, 0.0f};
+    dev_set_pixel_shader_constant_f(wrapper(), SWITCH, c, 1);
+}
+
+u32 g_set_fade;
+__attribute__((naked, used)) static void phone_edge_begin_thunk(void) {
+    __asm__ volatile("pushl 4(%esp)\n\t"              /* the fade (cdecl, as ac6ef0) */
+                     "calll *_g_set_fade\n\t"
+                     "addl $4, %esp\n\t"
+                     "pushal\n\t"
+                     "pushl $1\n\t"
+                     "calll _stipple_phone_edge\n\t"
+                     "addl $4, %esp\n\t"
+                     "popal\n\t"
+                     "retl");
+}
+__attribute__((naked, used)) static void phone_edge_end_thunk(void) {
+    __asm__ volatile("pushal\n\t"
+                     "pushl $0\n\t"
+                     "calll _stipple_phone_edge\n\t"
+                     "addl $4, %esp\n\t"
+                     "popal\n\t"
+                     "jmpl *_g_set_fade");             /* the game's call, with its argument and return */
 }
 
 u32 g_composite;
@@ -240,6 +340,25 @@ static const u8 g_set_stipple_code[] = {
     0xff, 0x35,                                       /* push [154e010]     (the StippleTexture id; the address is */
 };                                                    /*                     checked apart: Windows may move the exe) */
 
+/* the game's sampler state set keeps its table and its list of states where the mod expects them */
+static int sampler_set_as_expected(void) {
+    static const u8 table_use[] = {0x6b, 0xff, 0x34,              /* imul edi, edi, 0x34 */
+                                   0x0f, 0xb6, 0xc0,              /* movzx eax, al */
+                                   0x81, 0xc7};                   /* add edi, 1b4bc70 */
+    static const u8 ids_use[] = {0xff, 0xb6};                     /* push [esi + 106b3ec] */
+    static const u8 wrapper_use[] = {0x39, 0x34, 0x85};           /* cmp [4 * eax + 17edda8], esi */
+    if (!expect_code(SAMPLER_SET + 0xeb, table_use, sizeof table_use, "sampler state table") ||
+        *(const u32 *)CE(SAMPLER_SET + 0xeb + sizeof table_use) != CE(STATE_CACHE) ||
+        !expect_code(SAMPLER_SET + 0x10e, ids_use, sizeof ids_use, "sampler state list") ||
+        *(const u32 *)CE(SAMPLER_SET + 0x10e + sizeof ids_use) != CE(STATE_IDS) ||
+        !expect_code(WRAPPER_SET_STATE + 26, wrapper_use, sizeof wrapper_use, "wrapper sampler states") ||
+        *(const u32 *)CE(WRAPPER_SET_STATE + 26 + sizeof wrapper_use) != CE(WRAPPER_STATES))
+        return 0;
+    const u32 *ids = (const u32 *)CE(STATE_IDS);      /* D3DSAMP_ADDRESSU 1, ADDRESSV 2, MAGFILTER 5, MINFILTER 6, */
+    return ids[STATE_ADDRESS_U] == 1 && ids[STATE_ADDRESS_V] == 2 && ids[STATE_MAG] == 5 && ids[STATE_MIN] == 6 &&
+           ids[STATE_MIP] == 7;                       /* MIPFILTER 7 */
+}
+
 int stipple_init(void) {
     u32 n = check_stipple_files(1);
     if (!n) {
@@ -248,7 +367,8 @@ int stipple_init(void) {
     }
     if (!expect_code(SET_STIPPLE, g_set_stipple_code, sizeof g_set_stipple_code, "StippleTexture set") ||
         *(const u32 *)CE(SET_STIPPLE + sizeof g_set_stipple_code) != CE(STIPPLE_VAR) ||
-        !calls_to(SET_STIPPLE + sizeof g_set_stipple_code + 4, VAR_SET) || !calls_to(COMPOSITE_CALL, COMPOSITE)) {
+        !calls_to(SET_STIPPLE + sizeof g_set_stipple_code + 4, VAR_SET) || !calls_to(COMPOSITE_CALL, COMPOSITE) ||
+        !sampler_set_as_expected()) {
         log_text("stipple: the game's code is not as expected (another version or another mod)\r\n");
         return 0;
     }
@@ -256,6 +376,18 @@ int stipple_init(void) {
     g_active = 1;
     patch_jmp(SET_STIPPLE, (void *)set_stipple_thunk);
     patch_call(COMPOSITE_CALL, (void *)composite_thunk);
+    static const u8 fade_quarter[] = {0xc7, 0x04, 0x24, 0x00, 0x00, 0x80, 0x3e};   /* mov dword [esp], 0.25 */
+    static const u8 fade_one[] = {0xc7, 0x04, 0x24, 0x00, 0x00, 0x80, 0x3f};       /* mov dword [esp], 1.0 */
+    if (expect_code(PHONE_EDGE_BEGIN - sizeof fade_quarter, fade_quarter, sizeof fade_quarter, "phone edge fade") &&
+        expect_code(PHONE_EDGE_END - sizeof fade_one, fade_one, sizeof fade_one, "phone edge fade end") &&
+        calls_to(PHONE_EDGE_BEGIN, SET_FADE) && calls_to(PHONE_EDGE_END, SET_FADE)) {
+        g_set_fade = CE(SET_FADE);
+        patch_call(PHONE_EDGE_BEGIN, (void *)phone_edge_begin_thunk);
+        patch_call(PHONE_EDGE_END, (void *)phone_edge_end_thunk);
+        log_text("stipple: the phone's edge is left out (FusionFix's smooth rim)\r\n");
+    } else {
+        log_text("stipple: the phone's draw is not as expected - its edge is stippled, as in 1.2.0.59\r\n");
+    }
     log_text("stipple: installed\r\n");
     return 1;
 }

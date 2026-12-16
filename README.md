@@ -70,15 +70,13 @@ the game's Night Shadows option back into 1.0.4.0's 0-16 slider.
 - **Definition.** FusionFix's final composite shader gets 1.2.0.59's blur and depth of field back, each behind its
   own switch. Above 720p they can be scaled so the picture is as soft as the original was at 720p.
 - **Stipple.** FusionFix's material shaders get 1.2.0.59's stipple cut back, and the mod binds the original stipple
-  texture.
+  texture, read one dot per pixel as 1.2.0.59 reads it. The edge of the phone is the one exception: it keeps
+  FusionFix's smooth rim.
 - **MSAA.** While the game draws its G-buffer, the mod hands it 2x targets. It then uses DXVK's Vulkan interop to
   copy the first sample of each target for the lighting and to run the 360's edge pass, and the final composite
   blends the edge pixels with a neighbour. Alpha-tested and fading surfaces are drawn once per sample with the 360's
   thresholds and dither. This takes about 400 MB of video memory at 3840x2160, or about 500 MB with FusionFix's dev
   builds.
-
-The shaders are built by tools that check every changed program against the original. With a feature switched off,
-each program does exactly what FusionFix's did.
 
 ## Building
 
