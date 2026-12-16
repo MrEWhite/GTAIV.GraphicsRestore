@@ -22,16 +22,7 @@ blur and everything after it run on the result, as 1.2.0.59's motion blur ran on
   3 x 3 bilinear reads with exact weights (definition.c computes them). At 720p it is one read of weight 1 at the
   original offset: the same instructions and values as 1.2.0.59.
 
-  720p grid (StippleBlurScale = 2): the screen is divided into the pixels of a 720p screen (blocks of s x s pixels);
-  every pixel of a block is tested alike, as the 720p pixel it is part of: its taps are read around the pixel at
-  the block's centre, and the centre compared is the block's average. A replaced pixel becomes the taps' average,
-  so the smoothing comes in 720p-pixel patches as on the Xbox 360's 720p screen; the others stay as they are.
-
-Constants (set by the mod right before the composite draw, definition.c; no other shader uses c143-c149 and
-c150-c197):
-  c143 + slot             the 720p pixel's reads (slots 1-3 only when c148.y != 0)
-  c147, c149              (width, height, 1/H, 1/1440), (360, 1440, H, 0): the screen, H its height (at most 5040)
-  c148                    (720p grid on, K >= 2, 0, 0)
+Constants (set by the mod right before the composite draw, definition.c; no other shader uses c150-c197):
   c150 + slot             the static blur's tap D reads, as below; c197 (K >= 2, K = 3, on, 0) for them
   c160 + 9 * tap + slot   (x offset in texels, y offset in texels, weight, 0); slot 0: always; slots 1-3 (K >= 2):
                           read only when c196.x != 0; slots 4-8 (K = 3): only when c196.y != 0
@@ -75,10 +66,6 @@ FREE_TEMPS = list(range(16, 19)) + list(range(21, 32))
 TAP_REG = ('r21', 'r22', 'r23', 'r27')  # taps A, B, C, D (1.2.0.59's r3, r4, r5, r6)
 BASE = 160
 CONTROL = 'c196'
-CENTRE_BASE = 143                       # c143-c146: the 720p pixel's reads (720p grid)
-SIZE = 'c147'                           # (width, height, 1/H, 1/1440)
-GRID = 'c148'                           # (on, K >= 2, 0, 0)
-GRID2 = 'c149'                          # (360, 1440, H, 0)
 DEFINITION = 'c223.z'                   # FusionFix's Definition setting, set by FusionFix every frame
 STATIC_BASE = 150
 STATIC_CONTROL = 'c197'
@@ -91,7 +78,7 @@ TAPS = ((-0.5, -1.5), (1.5, -0.5), (0.5, 1.5), (-1.5, 0.5))   # A, B, C, D: 1.2.
 EDGE_CONTROL = 'c197.w'                 # the 2x MSAA edge blend: 0 off, 1 on, 2 on with Definition Off only
 # 1.2.0.59's composite constants for the mask blend (its c4, c3 and c7), in registers no composite reads
 EDGE_DEFS = ('def c125, -0.5, -1.5, 1.5, 0.5', 'def c126, 0, 2, 4, 8', 'def c127, 256, 2, 4, 8')
-OURS = ([f'c{n}' for n in list(range(CENTRE_BASE, 150)) + list(range(STATIC_BASE, 198)) + [106, 107, 14, 123, 124]] +
+OURS = ([f'c{n}' for n in list(range(STATIC_BASE, 198)) + [106, 107, 14, 123, 124]] +
         [c for pair in DOF_AXIS.values() for c in pair] + ['c125', 'c126', 'c127'])
 
 
@@ -221,45 +208,11 @@ def dof_lines():
     return out
 
 
-def floor_div(q, n, d, inv):
-    """q.xy = floor(n.xy / d) for whole numbers below 2^24 (exact): the estimate floor(n * inv) corrected by one
-    either way (n - q * d is exact)"""
-    return [f'mul {q}.xy, {n}, {inv}', 'frc r24.xy, ' + q, f'add {q}.xy, {q}, -r24',
-            f'mad r24.xy, -{q}, {d}, {n}', 'cmp r25.xy, r24, c1.x, -c2.y', f'add {q}.xy, {q}, r25',   # q * d > n: -1
-            f'mad r24.xy, -{q}, {d}, {n}', f'add r24.xy, r24, -{d}',
-            'cmp r25.xy, r24, c2.y, c1.x', f'add {q}.xy, {q}, r25']                                   # (q+1) * d <= n: +1
-
-
-def grid_lines():
-    """Where the taps are read around, and the centre the test compares (guarded the same way as the taps).
-    Per pixel and scaled (c148.x = 0): around the pixel (v0), the pixel itself (1.2.0.59's r7).
-    On the 720p grid (c148.x != 0): the screen is divided into the 720p screen's pixels: pixel i (along either axis)
-    is in 720p pixel b = floor((i + 0.5) * 720 / H) = floor((2i + 1) * 360 / H), whose centre is in pixel
-    floor((b + 0.5) * H / 720) = floor((2b + 1) * H / 1440) - whole-number arithmetic, exact on any GPU (a pixel
-    centre on the edge of two 720p pixels belongs to the second). The taps are read around that pixel, and the
-    centre compared is the 720p pixel's average, c143-c146 its reads (c148.y: K >= 2).
-    c147 = (width, height, 1 / H, 1 / 1440), c149 = (360, 1440, H, 0); H = the height (at most 5040, as the taps)."""
-    out = [f'if_ne {GRID}.x, c1.x',
-           f'mul r16.xy, v0, {SIZE}',               # the pixel's centre, in pixels (i + 0.5)
-           'frc r24.xy, r16', 'add r16.xy, r16, -r24',           # i
-           'add r16.xy, r16, r16', 'add r16.xy, r16, c2.y', f'mul r16.xy, r16, {GRID2}.x']   # (2i + 1) * 360
-    out += floor_div('r17', 'r16', f'{GRID2}.z', f'{SIZE}.z')      # b
-    out += ['add r17.xy, r17, r17', 'add r17.xy, r17, c2.y', f'mul r17.xy, r17, {GRID2}.z']   # (2b + 1) * H
-    out += floor_div('r16', 'r17', f'{GRID2}.y', f'{SIZE}.w')      # the pixel holding the 720p pixel's centre
-    out += ['add r16.xy, r16, c2.z', 'mul r16.xy, r16, c76',     # its centre, as a texture position
-            f'mad r24.xy, c76, c{CENTRE_BASE}, r16', 'texld r25, r24, s2', f'mul r17.xyz, r25, c{CENTRE_BASE}.z',
-            f'if_ne {GRID}.y, c1.x']
-    for slot in (1, 2, 3):
-        out += [f'mad r24.xy, c76, c{CENTRE_BASE + slot}, r16', 'texld r25, r24, s2',
-                f'mad r17.xyz, r25, c{CENTRE_BASE + slot}.z, r17']
-    out += ['endif',
-            'dp3 r26.x, r17, r17', 'rcp r26.x, r26.x', 'cmp r28.xyz, -r26.x_abs, c1.x, r17',
-            'else',
-            'mov r16.xy, v0',
-            # the centre, guarded the same way (1.2.0.59's r7), for its luminance
-            'dp3 r26.x, r3, r3', 'rcp r26.x, r26.x', 'cmp r28.xyz, -r26.x_abs, c1.x, r3',
-            'endif']
-    return out
+def centre_lines():
+    """Where the taps are read around - the pixel (v0) - and the centre the test compares: the pixel itself, guarded
+    the same way as the taps (1.2.0.59's r7), for its luminance."""
+    return ['mov r16.xy, v0',
+            'dp3 r26.x, r3, r3', 'rcp r26.x, r26.x', 'cmp r28.xyz, -r26.x_abs, c1.x, r3']
 
 
 def edge_lines():
@@ -302,7 +255,7 @@ def block():
     out += static_lines()
     out += ['endif',
             f'if_ne {CONTROL}.z, c1.x']
-    out += grid_lines()
+    out += centre_lines()
     for t in range(4):
         out += tap_lines(t)
     out += [
