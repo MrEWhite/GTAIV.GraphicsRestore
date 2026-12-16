@@ -2,5 +2,5 @@
    folder (path from there, size, FNV-1a hash). Not to be edited by hand. */
 #define N_DEFINITION_FILES 1
 static const mod_file g_definition_files[N_DEFINITION_FILES] = {
-    {"common\\shaders\\win32_30\\rage_postfx.fxc", 113098, 0xd54bd2b0},
+    {"common\\shaders\\win32_30\\rage_postfx.fxc", 190238, 0x3d735356},
 };
