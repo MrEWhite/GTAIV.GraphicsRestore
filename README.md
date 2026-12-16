@@ -100,8 +100,9 @@ setting. The mod turns the game's Night Shadows option back into 1.0.4.0's 0-16 
   builds.
 - **Definition.** FusionFix's final composite shader gets 1.2.0.59's blur and depth of field back, each behind its
   own switch. Above 720p they can be scaled so the picture is as soft as the original was at 720p. The stipple
-  smoothing is drawn as a pass of its own, in place of FusionFix's stipple filter. The same shader
-  file draws MSAA's edge blend, so it is in the Msaa folder too; with Definition off, the edge blend is all it adds.
+  smoothing and the depth of field are drawn as passes of their own, in place of FusionFix's stipple filter and
+  depth of field pass, so they hold under motion blur. The same shader file draws MSAA's edge blend, so it is in
+  the Msaa folder too; with Definition off, the edge blend is all it adds.
 - **Stipple.** FusionFix's material shaders get 1.2.0.59's stipple cut back, and the mod binds the original stipple
   texture, read one dot per pixel as 1.2.0.59 reads it. The edge of the phone is the one exception: it keeps
   FusionFix's smooth rim. With `Scale=1` the dots are drawn as large as a pixel of a 720p screen wherever

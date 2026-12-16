@@ -32,8 +32,12 @@
  *   right before the composite is drawn: in the composite's setup (92f570), at its call that hands the effect
  *   dofBlur (930391), the last thing before the draw (9303a9, which FusionFix hooks).
  *   - Stipple smoothing: drawn as a pass of its own before the composite, in place of FusionFix's stipple filter
- *     (stipple_pass.c), so the depth of field and the motion blur read the smoothed picture; in the composite
- *     itself only when that pass does not draw.
+ *     (passes.c), so the depth of field and the motion blur read the smoothed picture; in the composite itself
+ *     only when that pass does not draw.
+ *   - Depth of field: drawn the same way, in place of FusionFix's depth of field pass (passes.c), so the motion
+ *     blur reads the blurred picture; in the composite itself only when that pass does not draw. It comes after
+ *     the static blur and the MSAA edge blend, as in 1.2.0.59's composite: its pass draws those two first, and
+ *     the composite leaves them out when the pass has drawn.
  *   - Static blur: applied to every pixel, as 1.2.0.59 does to every pixel of an opaque surface (it differs only
  *     where nothing was drawn: the sky, which 1.2.0.59 blurs by depth of field instead).
  *   - With the mod's 2x MSAA (msaa/), G-buffer 2's alpha holds the 360's edge codes: the composite blends those
@@ -64,9 +68,11 @@
  *   follows the menu, in cutscenes too, and a change applies at once.
  *
  * Depth of field (DepthOfField = 1)
- *   The composite draws 1.2.0.59's again and FusionFix's pass is handed zero blur: the dofBlur the game hands the
- *   composite effect goes to the effect with x, y and z 0 - FusionFix's pass then copies the picture unchanged (its
- *   map menu blur, c221.z, still works) - and to the mod's composite whole, in c106.
+ *   1.2.0.59's is drawn again, in FusionFix's depth of field pass in place of FusionFix's shader (passes.c; in the
+ *   composite, as 1.2.0.59 has it, only when that pass does not draw), and FusionFix's own is not: the dofBlur the
+ *   game hands the composite effect goes to the effect with x, y and z 0 - FusionFix's shader, where it still
+ *   runs, then copies the picture unchanged - and to the mod's code whole, in c106. FusionFix's map menu blur
+ *   (c221.z) still works: the mod's pass hands on FusionFix's blurred picture then, as FusionFix's does.
  *   - Distance: FusionFix's is kept - its log depth (c209), read from its copy of the depth from before the
  *     transparent objects (so the blur goes through windows), along the view ray when its volumetric fog is on.
  *   - Strength: the timecycle's as FusionFix leaves it - its menu's Depth of Field scales the timecycle's blur
@@ -99,9 +105,10 @@
  *   StaticBlurScale      1: as at 720p                                       0: per pixel, as 1.2.0.59
  *   StippleFilter        1: FusionFix's stipple filter alone (c196.z = 0), the default
  *                        0: the mod's stipple smoothing, as 1.2.0.59 (with Definition Off), drawn as a pass of its
- *                           own before the composite (stipple_pass.c); FusionFix's filter is never drawn
+ *                           own before the composite (passes.c); FusionFix's filter is never drawn
  *   StippleFilterScale   0: per pixel, as 1.2.0.59   1: taps as at 720p   2: and the test as at 720p, as the 360
- *   DepthOfField         1: 1.2.0.59's (FusionFix's menu switches it)        0: FusionFix's (c107.x = 0)
+ *   DepthOfField         1: 1.2.0.59's (FusionFix's menu switches it), drawn as a pass of its own before the
+ *                           composite, in place of FusionFix's (passes.c)    0: FusionFix's (c107.x = c123.x = 0)
  *   DepthOfFieldScale    1: as at 720p                                       0: per pixel, as 1.2.0.59
  *   DepthOfFieldHaloFix  1: no halo round sharp objects (not 1.2.0.59)       0: as 1.2.0.59
  */
@@ -112,7 +119,8 @@
 
 #define DOFBLUR_SET_CALL  0x930391    /* composite setup: the effect variable set (436d70) of dofBlur */
 #define EFFECT_VAR_SET    0x436d70
-#define DEVICE            0x17ed8d8   /* pointer to the game's IDirect3DDevice9 */
+#define DEVICE            0x17ed8d8   /* pointer to the game's device wrapper (laid out as an IDirect3DDevice9) */
+#define WRAPPER_REAL_DEVICE 0x11ac    /* in it: the Direct3D device behind it */
 /* The blur's and the smoothing's constants, set as one run of registers, c143-c197:
      c143-c146  the 720p test's centre reads          c147       its control
      c150-c158  static blur: tap D, 9 reads           c160-c195  stipple smoothing: 4 taps of 9 reads each
@@ -129,7 +137,7 @@
 /* the depth of field's, set in three runs of registers no other shader reads: c106-c109, c114-c117, c121-c122 */
 #define DOF_FIRST_A       106         /* c106: the game's dofBlur; c107: control; c108, c109: offset -1.5 */
 #define DOF_FIRST_B       114         /* c114, c115: offset -0.5; c116, c117: offset 0.5 */
-#define DOF_FIRST_C       121         /* c121, c122: offset 1.5; c123: not used; c124: halo fix */
+#define DOF_FIRST_C       121         /* c121, c122: offset 1.5; c123: the depth of field's pass; c124: halo fix */
 
 static u8 g_static_blur, g_static_blur_scale, g_stipple_smoothing, g_stipple_smoothing_scale;
 static u8 g_dof, g_dof_scale, g_dof_halo;
@@ -317,6 +325,10 @@ static u32 centre_reads(float s) {
 /* The depth of field's taps, read separably: for each of the 4 offsets along an axis (-1.5, -0.5, 0.5, 1.5) its reads
    (positions, weights: two registers); a tap reads every pair of its x offset's and its y offset's reads. */
 static float g_dof_a[4][4], g_dof_b[4][4], g_dof_c[4][4];   /* c106-c109, c114-c117, c121-c124 */
+#define DOF_BLUR    g_dof_a[0]                        /* c106: the game's dofBlur */
+#define DOF_CONTROL g_dof_a[1]                        /* c107: (on in the composite, K >= 2, K = 3, taps differ) */
+#define DOF_PASS    g_dof_c[2]                        /* c123: (on in its own pass, edge blend there, static blur) */
+#define DOF_HALO    g_dof_c[3]                        /* c124: (halo fix on, 1, 31/64, -31/64) */
 static u32 g_dof_k;
 
 /* the reads of one offset along an axis, into its two registers (3 positions, 3 weights) */
@@ -334,22 +346,22 @@ static void dof_axis(float offset, float s, float *pos, float *weight) {
 static void work_out_dof(u32 h) {
     float s = spread(g_dof_scale, h);
     g_dof_k = 1;
-    memset(&g_dof_a[1], 0, sizeof g_dof_a - sizeof g_dof_a[0]);   /* c106 (dofBlur) is the game's, per frame */
+    memset(&g_dof_a[1], 0, sizeof g_dof_a - sizeof DOF_BLUR);     /* c106 (dofBlur) is the game's, per frame */
     memset(g_dof_b, 0, sizeof g_dof_b);
     memset(g_dof_c, 0, sizeof g_dof_c);
     dof_axis(-1.5f, s, g_dof_a[2], g_dof_a[3]);
     dof_axis(-0.5f, s, g_dof_b[0], g_dof_b[1]);
     dof_axis(0.5f, s, g_dof_b[2], g_dof_b[3]);
     dof_axis(1.5f, s, g_dof_c[0], g_dof_c[1]);
-    g_dof_c[3][0] = g_dof_halo ? 1.0f : 0.0f;         /* the halo fix: a read counts by */
-    g_dof_c[3][1] = 1.0f;                             /* 1 * the blur where it is read from / the pixel's blur, */
-    g_dof_c[3][2] = 31.0f / 64.0f;                    /* its distance the nearest of the texels it covers: read */
-    g_dof_c[3][3] = -31.0f / 64.0f;                   /* this many texels from it, along both axes */
-    g_dof_a[1][0] = 0.0f;                             /* per frame: FusionFix's menu (definition_before_composite) */
-    g_dof_a[1][1] = g_dof_k >= 2 ? 1.0f : 0.0f;
-    g_dof_a[1][2] = g_dof_k >= 3 ? 1.0f : 0.0f;
+    DOF_HALO[0] = g_dof_halo ? 1.0f : 0.0f;           /* the halo fix: a read counts by */
+    DOF_HALO[1] = 1.0f;                               /* 1 * the blur where it is read from / the pixel's blur, */
+    DOF_HALO[2] = 31.0f / 64.0f;                      /* its distance the nearest of the texels it covers: read */
+    DOF_HALO[3] = -31.0f / 64.0f;                     /* this many texels from it, along both axes */
+    DOF_CONTROL[0] = 0.0f;                            /* per frame: FusionFix's menu (definition_before_composite) */
+    DOF_CONTROL[1] = g_dof_k >= 2 ? 1.0f : 0.0f;
+    DOF_CONTROL[2] = g_dof_k >= 3 ? 1.0f : 0.0f;
     /* the taps differ: outliers too */
-    g_dof_a[1][3] = g_dof_scale != (g_stipple_smoothing_scale != 0) ? 1.0f : 0.0f;
+    DOF_CONTROL[3] = g_dof_scale != (g_stipple_smoothing_scale != 0) ? 1.0f : 0.0f;
 }
 
 /* every constant for screen height h (but those set per frame, in definition_before_composite) */
@@ -410,7 +422,7 @@ static volatile u8 g_composites_seen;                 /* the game runs: the back
    stipple a second time on top of 1.2.0.59's. With StippleFilter = 0 FusionFix's filter is never drawn, whatever the
    menu's Definition is (so with Definition On, when 1.2.0.59's smoothing is not drawn, nothing smooths the stipple:
    the mod's is the only stipple filter then). Its pass is kept running, though, while the mod draws its own
-   smoothing in it (stipple_pass.c), and turned off when it does not. FusionFix reads
+   smoothing in it (passes.c), and turned off when it does not. FusionFix reads
    [SRF] StippleFilter once, into a flag of its post-processing object (PostFxResources.useStippleFilter), which its
    post-processing (in the composite's draw, after the mod's call at 930391) asks every frame; the mod sets that flag
    there. It is found in FusionFix's code (5.1.2 and newer alike): the function reading "StippleFilter" stores the
@@ -517,7 +529,7 @@ u8 *find_ff_filter(void) {
 }
 
 /* render thread, every frame before FusionFix's post-processing: its flag as the mod needs it - on while the mod's
-   smoothing is drawn in FusionFix's filter pass (stipple_pass.c: the pass has to run; what it draws is the mod's
+   smoothing is drawn in FusionFix's filter pass (passes.c: the pass has to run; what it draws is the mod's
    shader, never FusionFix's filter), off otherwise. FusionFix sets the flag only when it reads its settings, so this
    writes once, and again after each such read or when the pass is given up. */
 static void apply_ff_filter(u8 pass_in_use) {
@@ -538,54 +550,81 @@ static float g_dof_zero[4];
 /* FusionFix's Depth of Field menu: 0 Off .. 5, 0xff not known yet */
 static volatile u8 g_ff_dof = 0xff;
 
-__attribute__((used)) void definition_before_composite(void *postfx, const float **dof_blur) {
+/* the composite's size, when it is new: every constant worked out for it, and a line in the log */
+static void note_composite_size(u32 w, u32 h) {
     static u32 width, height;
+    if (h == height && w == width) return;
+    width = w;
+    height = h;
+    work_out_reads(h);
+    log_text("composite ");
+    log_dec(w);
+    log_text("x");
+    log_dec(h);
+    if (g_edge_only) {
+        log_text(": FusionFix's, with the MSAA edge blend ([Definition] Enabled = 0)");
+    } else {
+        log_spread(": static blur", g_static_blur, g_static_blur_scale, g_static_k, h);
+        log_spread(", stipple smoothing", g_stipple_smoothing, g_stipple_smoothing_scale, g_stipple_k, h);
+        log_spread(", depth of field", g_dof, g_dof_scale, g_dof_k, h);
+    }
+    log_text("\r\n");
+    log_flush();
+}
+
+/* Every frame, at the composite's setup (render thread): what is drawn this frame and where - in the composite or
+   in one of the mod's passes before it (passes.c) - and the constants for it. A pass that is in use takes its part
+   over from the composite once it has drawn a frame; until then, and whenever it did not draw the frame before,
+   the composite draws that part itself. */
+__attribute__((used)) void definition_before_composite(void *postfx, const float **dof_blur) {
     void *scene = *(void **)((u8 *)postfx + 0xc);     /* what the composite reads: its TexelSize is 1 / its size */
     u32 h = ((fn_target_size)VT(scene, 9))(scene);    /* grcRenderTarget +0x24: height */
     u32 w = ((fn_target_size)VT(scene, 8))(scene);    /* +0x20: width */
-    if (h != height || w != width) {
-        width = w;
-        height = h;
-        work_out_reads(h);
-        log_text("composite ");
-        log_dec(w);
-        log_text("x");
-        log_dec(h);
-        if (g_edge_only) {
-            log_text(": FusionFix's, with the MSAA edge blend ([Definition] Enabled = 0)");
-        } else {
-            log_spread(": static blur", g_static_blur, g_static_blur_scale, g_static_k, h);
-            log_spread(", stipple smoothing", g_stipple_smoothing, g_stipple_smoothing_scale, g_stipple_k, h);
-            log_spread(", depth of field", g_dof, g_dof_scale, g_dof_k, h);
-        }
-        log_text("\r\n");
-        log_flush();
-    }
+    note_composite_size(w, h);
     const float *blur = *dof_blur;
-    memcpy(g_dof_a[0], blur, sizeof g_dof_a[0]);
-    /* until it is known: FusionFix's default, Cutscenes Only */
-    g_dof_a[1][0] = g_dof && g_ff_dof != 0 ? 1.0f : 0.0f;
+    memcpy(DOF_BLUR, blur, sizeof DOF_BLUR);
     if (g_dof) {
         g_dof_zero[3] = blur[3];
         *dof_blur = g_dof_zero;                       /* the set copies it into the effect at once */
     }
-    /* the 2x MSAA edge blend (c197.w): on when this frame's G-buffer was drawn with MSAA and resolved (its edge codes
-       are in G-buffer 2's alpha); then without the static blur (the 360 has none: G-buffer 2's alpha is 0 on any
-       pixel that is not an edge). 1: whatever Definition is; 2: only with Definition Off (the shader asks c223.z) */
-    int edge = msaa_edge_blend();
-    g_constants[STATIC_CONTROL][3] = (float)edge;
-    g_constants[STATIC_CONTROL][2] = !edge && g_static_blur ? 1.0f : 0.0f;
     void *device = *(void **)CE(DEVICE);
+    void *real = *(void **)((u8 *)device + WRAPPER_REAL_DEVICE);
+
+    /* the 2x MSAA edge blend: on when this frame's G-buffer was drawn with MSAA and resolved (its edge codes are in
+       G-buffer 2's alpha); then without the static blur (the 360 has none: G-buffer 2's alpha is 0 on any pixel
+       that is not an edge). 1: whatever Definition is; 2: only with Definition Off (the shader asks c223.z) */
+    int edge = msaa_edge_blend();
+    float edge_blend = (float)edge;
+    float static_blur = !edge && g_static_blur ? 1.0f : 0.0f;
+
     /* the stipple smoothing: in a pass of its own when FusionFix's filter pass draws it (c196.w), in the composite
        (c196.z) for a frame after one the pass did not draw, and always when there is no pass */
-    int pass = 0, definition_off = 0;
+    int stipple_pass = 0, definition_off = 0;
     if (g_stipple_smoothing && g_files_ok) {          /* (without the Definition folder's file: no smoothing at all) */
-        void *real = *(void **)((u8 *)device + 0x11ac);   /* the Direct3D device behind the game's wrapper */
         definition_off = g_composites_seen && g_menu_definition == 0;   /* known to be Off */
-        pass = real ? stipple_pass_frame(real, definition_off) : 0;
-        g_constants[STIPPLE_CONTROL][2] = pass == 2 ? 0.0f : 1.0f;
-        g_constants[STIPPLE_CONTROL][3] = pass ? 1.0f : 0.0f;
+        stipple_pass = real ? stipple_pass_frame(real, definition_off) : 0;
+        g_constants[STIPPLE_CONTROL][2] = stipple_pass == 2 ? 0.0f : 1.0f;
+        g_constants[STIPPLE_CONTROL][3] = stipple_pass ? 1.0f : 0.0f;
     }
+
+    /* the depth of field, switched by FusionFix's menu (until that is known: its default, Cutscenes Only): in a pass
+       of its own when FusionFix's depth of field pass draws it (c123.x), in the composite (c107.x) for a frame after
+       one the pass did not draw, and always when there is no pass. FusionFix's pass runs with any setting of its
+       menu but Off. */
+    u8 ff_dof = g_ff_dof;
+    int dof_on = g_dof && ff_dof != 0;
+    int dof_pass = g_dof && real ? dof_pass_frame(real, ff_dof != 0 && ff_dof != 0xff) : 0;
+    int in_pass = dof_on && dof_pass;                 /* the pass is to draw it */
+    int pass_drew = dof_on && dof_pass == 2;          /* and drew the last frame: the composite leaves it out */
+    DOF_CONTROL[0] = dof_on && !pass_drew ? 1.0f : 0.0f;
+    DOF_PASS[0] = in_pass ? 1.0f : 0.0f;
+    /* The depth of field comes after the MSAA edge blend and the static blur, so its pass draws those two as well,
+       in front of it (c123.y and .z, as the composite's c197.w and .z), and the composite leaves them out too. */
+    DOF_PASS[1] = in_pass ? edge_blend : 0.0f;
+    DOF_PASS[2] = in_pass ? static_blur : 0.0f;
+    g_constants[STATIC_CONTROL][3] = pass_drew ? 0.0f : edge_blend;
+    g_constants[STATIC_CONTROL][2] = pass_drew ? 0.0f : static_blur;
+
     dev_set_pixel_shader_constant_f(device, FIRST_CONSTANT, &g_constants[0][0], N_CONSTANTS);
     dev_set_pixel_shader_constant_f(device, DOF_FIRST_A, &g_dof_a[0][0], 4);
     dev_set_pixel_shader_constant_f(device, DOF_FIRST_B, &g_dof_b[0][0], 4);
@@ -593,7 +632,7 @@ __attribute__((used)) void definition_before_composite(void *postfx, const float
     /* FusionFix's pass runs for the mod's shader only: until its filter's shader has been found (to be replaced), it
        runs just while there is something to smooth (Definition Off), and the pass is given up if the shader is not
        found then */
-    if (g_ff_filter) apply_ff_filter(pass != 0 && (definition_off || stipple_pass_found()));
+    if (g_ff_filter) apply_ff_filter(stipple_pass != 0 && (definition_off || stipple_pass_found()));
     if (!g_composites_seen) {
         g_composites_seen = 1;
         background_start();                           /* for FusionFix's settings in the log */

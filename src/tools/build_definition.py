@@ -3,6 +3,7 @@ smoothing put back into the composite passes FusionFix rewrote, its sample spaci
 
 Usage: python build_definition.py <FusionFix rage_postfx.fxc> <output rage_postfx.fxc>
        python build_definition.py --pass <output stipple_pass_code.h>
+       python build_definition.py --dof-pass <output dof_pass_code.h>
 
 What is inserted (right after the composite's first read of the scene, "texld r3, v0, s2", so FusionFix's motion
 blur and everything after it run on the result, as 1.2.0.59's motion blur ran on its filtered colour):
@@ -44,8 +45,9 @@ c150-c197):
   c108/c109, c114/c115,   the depth of field's reads along one axis, for the tap offsets -1.5, -0.5, 0.5 and 1.5:
   c116/c117, c121/c122    (position 0, 1, 2, 0) in texels and (weight 0, 1, 2, 0); a tap reads every pair
   c124                    (halo fix on, 1, 31/64, -31/64): every read counts by its own blur against the pixel's;
-                          z, w: how far from the read its distances are read, in texels (dof_tap_lines); c123 is
-                          not used
+                          z, w: how far from the read its distances are read, in texels (dof_tap_lines)
+  c123                    (depth of field on in its own pass, the edge blend there as c197.w, the static blur
+                          there as c197.z, 0): read by dof_pass_program only
   All off (c196.z = c197.z = c107.x = 0) leave FusionFix's composite exactly as it was (r3 is copied by cmp).
 
 Depth of field (c107.x != 0, which the mod sets from FusionFix's Depth of Field menu: any setting but Off, as its own
@@ -55,8 +57,9 @@ max(d - dofDist.w - dofDist.y / 2, 0) / dofDist.z)), d the pixel's distance - 1.
 (ps12: "lrp r3.xyz" spelled out as mul/mad, as it does). The taps have their own reads (c108-c122), per pixel at
 1.2.0.59's offsets (K = 1) or spread like the others (K up to 3); f^2 = 0 reads nothing and leaves the pixel as it
 was. With the halo fix (c124.x != 0, not 1.2.0.59) every read of a tap counts only as far as the place it is read
-from is blurred itself (dof_tap_lines). The distance is FusionFix's: its log depth (c209), read from s1, which FusionFix binds to its copy of the depth
-from before the transparent objects (EnablePreAlphaDepth, so the depth of field works through windows), measured
+from is blurred itself (dof_tap_lines). The distance is FusionFix's: its log depth (c209), read from s1, which
+FusionFix binds to its copy of the depth from before the transparent objects (EnablePreAlphaDepth, so the depth of
+field works through windows), measured
 along the view ray when its volumetric fog is on (c210.y), as its own depth of field pass does (dof_coc: v1 the view
 ray, the composite's texcoord1).
 """
@@ -85,7 +88,12 @@ DOF_BLUR = 'c106'                       # the game's dofBlur (the effect's is ha
 DOF_CONTROL = 'c107'                    # (on, K >= 2, K = 3, 0)
 DOF_AXIS = {-1.5: ('c108', 'c109'), -0.5: ('c114', 'c115'), 0.5: ('c116', 'c117'), 1.5: ('c121', 'c122')}
 DOF_DEF = 'def c14, 9.99999997e-07, 0, 0, 0'   # FusionFix's dof_coc 1e-6, in a register no composite reads
-DOF_HALO = 'c124'                       # (halo fix on, 1, 31/64, -31/64); c123 is reserved (unused)
+DOF_HALO = 'c124'                       # (halo fix on, 1, 31/64, -31/64)
+DOF_PASS = 'c123.x'                     # the depth of field's switch in its own pass (dof_pass_program); the
+                                        # composite programs do not read c123
+DOF_PASS_EDGE = 'c123.y'                # that pass's edge blend (as c197.w) and
+DOF_PASS_STATIC = 'c123.z'              # static blur (as c197.z), drawn there in front of the depth of field
+MAP_MENU = 'c221.z'                     # FusionFix: not 0 while its map menu blurs the background
 TAPS = ((-0.5, -1.5), (1.5, -0.5), (0.5, 1.5), (-1.5, 0.5))   # A, B, C, D: 1.2.0.59's offsets in texels
 EDGE_CONTROL = 'c197.w'                 # the 2x MSAA edge blend: 0 off, 1 on, 2 on with Definition Off only
 # 1.2.0.59's composite constants for the mask blend (its c4, c3 and c7), in registers no composite reads
@@ -186,11 +194,12 @@ def dof_tap_lines(t, halo):
     return out
 
 
-def dof_lines():
+def dof_lines(switch=DOF_CONTROL + '.x'):
     """1.2.0.59's depth of field share on r3 (the pixel as the Definition Off part left it), with FusionFix's
     distance; an outlier (r29.x >= 0, already the stipple taps' average) only when c107.w != 0 (its taps are not the
-    depth of field's: 1.2.0.59 gives an outlier the average of the very taps its depth of field blends with)"""
-    out = [f'if_ne {DOF_CONTROL}.x, c1.x',
+    depth of field's: 1.2.0.59 gives an outlier the average of the very taps its depth of field blends with).
+    Drawn when 'switch' is not 0: the composite's is c107.x; the pass's (dof_pass_program) c123.x."""
+    out = [f'if_ne {switch}, c1.x',
            'texld r25, v0, s1',                     # FusionFix: log depth (pre-alpha copy when it has one)
            'pow r26.x, c209.z_abs, r25.x', 'mul r16.x, r26.x, c209.w', 'mov r28.x, r16.x',   # straight ahead
            'if_ne -c210.y_abs, c210.y_abs',         # FusionFix's volumetric fog: the distance along the view ray
@@ -241,15 +250,16 @@ def centre_lines():
     return out
 
 
-def edge_lines():
-    """The Xbox 360's 2x MSAA edge blend (c197.w != 0; with 2, only while Definition is Off): 1.2.0.59's mask
+def edge_lines(control=EDGE_CONTROL):
+    """The Xbox 360's 2x MSAA edge blend ('control' != 0; with 2, only while Definition is Off; the composite's
+    control is c197.w, the depth of field pass's c123.y): 1.2.0.59's mask
     blend, which the 360 runs on the edge codes its edge pass writes into G-buffer 2's alpha (the mod's MSAA writes
     them there the same way): code k (GBuffer2.w * 256 = k * 256 / 255) picks the bucket (0,2] tap A, (2,4] B,
     (4,8] C, (8,256] D, and the pixel becomes (pixel * 0.5 + that tap * 0.5) / (0.5 + 0.5); code 0 leaves it alone.
     1.2.0.59's instructions in its order with its constants (c125-c127 = its c4, c3, c7), the taps per pixel (an
     MSAA edge is a screen pixel's) - bilinear reads at the 4 offsets times TexelSize - guarded as it guards them."""
-    out = [f'if_ne {EDGE_CONTROL}, c1.x',
-           f'add r26.x, {EDGE_CONTROL}, -c2.y', f'mul r26.x, r26.x, {DEFINITION}',   # 2 and Definition On: skip
+    out = [f'if_ne {control}, c1.x',
+           f'add r26.x, {control}, -c2.y', f'mul r26.x, r26.x, {DEFINITION}',   # 2 and Definition On: skip
            'if_eq r26.x, c1.x',
            'mad r24.xy, c76, c125, v0', 'texld r21, r24, s2',             # A (-0.5, -1.5)
            'mad r24.xy, c76, c125.zxzw, v0', 'texld r22, r24, s2',        # B (1.5, -0.5)
@@ -310,10 +320,48 @@ def pass_program():
     return out
 
 
-def write_pass_header(path):
-    """pass_program() assembled, as the C array definition/stipple_pass_code.h; returns its instruction count"""
+def dof_pass_program():
+    """The depth of field as a pass of its own (definition/passes.c draws it in place of FusionFix's depth of field
+    pass, dof_coc, before the composite, so that the composite's motion blur reads the blurred picture): the same
+    code as in the composite, on the scene (s2) and the depth (s1) FusionFix hands its pass, with the composite's
+    constants; switch c123.x. No pixel counts as an outlier here (the stipple smoothing has been drawn before).
+    The depth of field comes after the MSAA edge blend and the static blur, as in the composite: the pass draws
+    those two first, on the pixel (the composite's code; switches c123.y and c123.z, G-buffer 2 on s0 as FusionFix's
+    passes have it), and the composite leaves them out when this pass has drawn (definition.c).
+    As FusionFix's pass does: while its map menu blurs the background (c221.z), its blurred picture (s8) instead;
+    output alpha 1."""
+    out = ['ps_3_0'] + list(NEEDED_DEFS) + [DOF_DEF] + list(EDGE_DEFS)
+    out += ['dcl_texcoord v0.xy', 'dcl_texcoord1 v1.xyz', 'dcl_2d s0', 'dcl_2d s1', 'dcl_2d s2', 'dcl_2d s8']
+    out += ['texld r3, v0, s2',                     # the pixel
+            'mov r24.zw, c1.x',                     # the read position's unused components, set once
+            'mov r18.xyz, r3',                      # the pixel without the edge blend or the static blur
+            'mov r29.x, -c2.y']                     # not an outlier
+    out += edge_lines(DOF_PASS_EDGE)
+    out += [f'if_eq {DEFINITION}, c1.x',            # Definition Off (FusionFix's setting)
+            f'if_ne {DOF_PASS_STATIC}, c1.x']
+    out += static_lines()
+    out += ['endif', 'endif',
+            'mov r3.xyz, r18']                      # the pixel as those two left it
+    out += dof_lines(DOF_PASS)
+    out += ['texld r25, v0, s8',                    # FusionFix's blurred picture, for its map menu
+            f'cmp oC0.xyz, -{MAP_MENU}_abs, r3, r25',
+            'mov oC0.w, c2.y']
+    return out
+
+
+# the two pass programs: the option that writes each, its C array, what it draws, the function that gives its text
+PASS_HEADERS = {
+    '--pass': ('g_stipple_pass_code', 'the stipple smoothing', 'pass_program'),
+    '--dof-pass': ('g_dof_pass_code', 'the depth of field', 'dof_pass_program'),
+}
+
+
+def write_pass_header(option, path):
+    """a pass program assembled, as a C array (definition/stipple_pass_code.h, dof_pass_code.h); returns its
+    instruction count"""
     import struct
-    lines = pass_program()
+    name, what, function = PASS_HEADERS[option]
+    lines = globals()[function]()
     tokens = [0xffff0300]
     for l in lines[1:]:
         tokens += asm(l)
@@ -321,9 +369,10 @@ def write_pass_header(path):
     blob = struct.pack('<%dI' % len(tokens), *tokens)
     assert [x.strip() for x in disasm(blob, 'ps')] == lines, 'round trip'
     with open(path, 'w', newline='\n') as o:
-        o.write('/* Generated by tools/build_definition.py --pass: the stipple smoothing as a pass of its own (ps_3_0, %d\n'
-                '   instructions; its text is pass_program() there). Not to be edited by hand. */\n' % (len(lines) - 1))
-        o.write('static const u32 g_stipple_pass_code[%d] = {' % len(tokens))
+        o.write('/* Generated by tools/build_definition.py %s: %s as a pass of its own (ps_3_0, %d\n'
+                '   instructions; its text is %s there). Not to be edited by hand. */\n'
+                % (option, what, len(lines) - 1, function + '()'))
+        o.write('static const u32 %s[%d] = {' % (name, len(tokens)))
         for i, t in enumerate(tokens):
             o.write(('\n    ' if i % 8 == 0 else ' ') + '0x%08x,' % t)
         o.write('\n};\n')
@@ -396,8 +445,8 @@ def build(src, dst):
 
 
 if __name__ == '__main__':
-    if sys.argv[1] == '--pass':                     # build_definition.py --pass <stipple_pass_code.h>
-        print('pass: %d instructions' % write_pass_header(sys.argv[2]))
+    if sys.argv[1] in PASS_HEADERS:                 # build_definition.py --pass / --dof-pass <header>
+        print('pass: %d instructions' % write_pass_header(sys.argv[1], sys.argv[2]))
         sys.exit(0)
     for r in build(sys.argv[1], sys.argv[2]):
         print('ps%d: %d instructions added, %d bytes' % r)
