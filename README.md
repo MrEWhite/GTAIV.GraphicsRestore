@@ -1,7 +1,7 @@
 # GTAIV.GraphicsRestore
 
 Adds the Xbox 360's 2x MSAA to the current Steam version of Grand Theft Auto IV (1.2.0.59, the "Complete Edition"),
-and can bring back other graphical features from older PC builds and console versions. It runs on top of
+and can bring back other graphics features from older and console versions. It runs on top of
 [FusionFix](https://github.com/ThirteenAG/GTAIV.EFLC.FusionFix).
 
 > [!WARNING]
@@ -119,9 +119,17 @@ build.bat      (Windows)
 sh build.sh    (Linux, cross-compiles)
 ```
 
-That builds `GTAIV.GraphicsRestore.asi`. The shader files aren't built from this repository; they come with each
-release. `src/BUILD.txt` explains how the source is laid out and how the shader files and generated headers are
-made.
+That builds `GTAIV.GraphicsRestore.asi`.
+
+The shader files in each release are FusionFix's, changed by this project. They are built with Python 3 from
+FusionFix's shader files and the game's own (1.2.0.59's and 1.0.4.0's), one FusionFix version at a time:
+
+```
+python src/tools/build_shader_sets.py <FusionFix shaders> <1.2.0.59 shaders> <1.0.4.0 shaders> <output> <label>
+```
+
+The files it makes are the release's, byte for byte. `src/BUILD.txt` explains how the source is laid out, what each
+script changes, and how the generated headers are made.
 
 ## Compatibility
 
@@ -135,15 +143,16 @@ made.
 - [FusionFix](https://github.com/ThirteenAG/GTAIV.EFLC.FusionFix) by ThirteenAG and contributors (GPL-3.0). This
   mod's shader files are built from FusionFix's shaders, and the mod runs alongside it.
 - [Xenia Edge](https://github.com/has207/xenia-edge), a fork of the Xenia Xbox 360 emulator (BSD 3-Clause). It was
-  the reference for the Xbox 360's MSAA resolve and alpha-to-mask behaviour.
+  the reference for the Xbox 360's MSAA resolve and alpha-to-mask behaviour; none of its code is included.
 - [DXVK](https://github.com/doitsujin/dxvk), whose Vulkan interop the MSAA part relies on.
 
 ## License
 
 GTAIV.GraphicsRestore is licensed under the [GNU General Public License v3.0](LICENSE).
 
-Parts derived from Xenia are used under the BSD 3-Clause license. Its copyright notice and license text are in
-[`LICENSE-xenia`](LICENSE-xenia).
+Its shader files are modified versions of FusionFix's (GPL-3.0); `src/BUILD.txt` lists the changes, and the
+scripts that make them are in `src/tools`. Xenia, whose behaviour the MSAA part follows, is credited above; its
+license is in [`LICENSE-xenia`](LICENSE-xenia).
 
 Grand Theft Auto IV is a trademark of Rockstar Games. This project isn't affiliated with or endorsed by Rockstar
 Games or Take-Two Interactive.

@@ -63,35 +63,61 @@ Layout
   tools/gen_files_list2.py   makes shadow_files.h / stipple_files.h / msaa_files.h from the Shadows / Stipple / Msaa
                              folder's two versions (run it whenever that folder's files change)
   tools/spv/                 the edge pass's SPIR-V (build_msaa_spv.py, with spirv.py)
+  tools/build_shader_sets.py makes all of a release's shader folders for one FusionFix version (see "Shader files"
+                             below), running the scripts listed next
   tools/build_definition.py  the Definition folder's rage_postfx.fxc; with --pass stipple_pass_code.h, with
                              --dof-pass dof_pass_code.h
   tools/build_stipple.py     1.2.0.59's stipple put back into FusionFix's material shaders (the Stipple folder's;
-                             the Shadows folder's went through it too); it uses the analysis scripts named below
+                             the Shadows folder's go through it too)
   tools/build_a2m.py         the 360's alpha-to-mask put into material shaders (the Msaa folder's, and the Stipple
-                             and Shadows folders' versions); it uses the analysis scripts named below
+                             and Shadows folders' versions)
+  tools/build_shaders_a.py   the Shadows folder: the 1.0.4.0 sun lookups, lamp lookups (patch_shadows.py), sun
+                             readers and material casters (wd_transplant.py) put into FusionFix's shaders
+  tools/imposter_transplant.py  the Shadows folder: 1.0.4.0's tree imposter programs
+  tools/shadow_effects.py    the Shadows folder: shadowZ.fxc and shadowSmartBlit.fxc with 1.0.4.0's passes
+  tools/make_gxt.py          the Shadows folder's american9.gxt (the Shadow Density menu option's name)
+  tools/d3d9.py, asm9.py     the shader container reader, disassembler and assembler the scripts share
+  tools/sunpatch.py, sunpatch_a.py, patch_shadows.py, wd_transplant.py   shader patching the scripts share
+  tools/symb.py              exact symbolic evaluation of ps_3_0 programs, with which the scripts check their changes
   kernel32.def               the Windows functions imported, for the import library
   build.bat / build.sh       the build below
 
-The Definition folder's rage_postfx.fxc is FusionFix's (5.1.2 and the newer builds ship the same file) with the
-stipple smoothing inserted into its composite programs by build_definition.py, an analysis script like the ones
-below (its comment gives the shader code and the constants' layout).
-The Stipple folder's shaders are FusionFix's (5.1.2, and a dev build) with 1.2.0.59's stipple put back by
-build_stipple.py, which checks every changed program against 1.2.0.59's and FusionFix's with symb.py (an exact
-symbolic evaluation of the programs); the Shadows folder's shaders went through it too.
-The Msaa folder's shaders are FusionFix's (the Stipple folder's for the files it has) with the 360's alpha-to-mask
-put in by build_a2m.py, which checks every changed program with symb.py: with c138 = 0 it cuts and outputs exactly
-what it did before; with c138 on, the 360's cut and nothing else. The Stipple and Shadows folders' material shaders
-went through it too.
-The Shadows folder's shaders are made from FusionFix's (5.1.2, and a dev build) and 1.0.4.0's by build_shaders_a.py
-and imposter_transplant.py (checked numerically by verify_sun_a.py and verify_readers_a.py); for the dev build,
-FusionFix's perspective lamp shadows and lamp shadow fade (for its own night-shadow slots) are taken out of the
-lamp lighting first, as the 1.0.4.0 lamp shadows have neither.
+Shader files
+  The release's shader folders are FusionFix's shader files, changed by this project (the changes are those
+  described below; last changed December 2026, for version 0.2.1). They are made, for each FusionFix version, by
+      python tools/build_shader_sets.py <FusionFix shaders> <1.2.0.59 shaders> <1.0.4.0 shaders> <output> <label>
+  from three folders of shader files:
+      <FusionFix shaders>  update\common\shaders\win32_30 of the FusionFix release (5.1.2, or the dev build)
+      <1.2.0.59 shaders>   common\shaders\win32_30 of GTA IV 1.2.0.59 (Steam)
+      <1.0.4.0 shaders>    common\shaders\win32_30_nv8 of GTA IV 1.0.4.0
+  and <label> the version folder's name ("FusionFix 5.1.2" or "FusionFix dev"). Python 3, no other packages. It
+  writes the Definition, Stipple, Msaa and Shadows folders as the release has them; the release's files are what
+  it makes, byte for byte, from FusionFix 5.1.2's files and from the dev build's.
 
-The two transplant headers are made from the 1.0.4.0 exe by the analysis scripts used to write the mod
-(build_all_blob.py and gen_transplant.py, checked instruction by instruction by verify_blob.py); they are not
-part of this source and the headers are not meant to be edited by hand.
-lamp_models.h is made by gen_lamp_models.py from the original lamppost.img and FusionFix 5.1.2's
-GTAIV.EFLC.FusionFix.img (the shader slots and draw buckets of each lamp model in both).
+  The Definition folder's rage_postfx.fxc is FusionFix's (5.1.2 and the newer builds ship the same file) with
+  1.2.0.59's Definition Off blur, stipple smoothing and depth of field, and the 360's MSAA edge blend, inserted
+  into its composite programs by build_definition.py (its comment gives the shader code and the constants'
+  layout).
+  The Stipple folder's shaders are FusionFix's with 1.2.0.59's stipple put back by build_stipple.py, which checks
+  every changed program against 1.2.0.59's and FusionFix's with symb.py (an exact symbolic evaluation of the
+  programs).
+  The Msaa folder's shaders are FusionFix's (the Stipple folder's for the files it has) with the 360's
+  alpha-to-mask put in by build_a2m.py, which checks every changed program with symb.py: with c138 = 0 it cuts and
+  outputs exactly what it did before; with c138 on, the 360's cut and nothing else. The Stipple folder's files
+  carry the alpha-to-mask too, and the Msaa folder has the Definition folder's rage_postfx.fxc.
+  The Shadows folder's shaders are made from FusionFix's and 1.0.4.0's by build_shaders_a.py,
+  imposter_transplant.py and shadow_effects.py; for the dev build, FusionFix's perspective lamp shadows and lamp
+  shadow fade (for its own night-shadow slots) are taken out of the lamp lighting first, as the 1.0.4.0 lamp
+  shadows have neither. Then they go through build_stipple.py and build_a2m.py as above.
+
+Generated headers not made by the scripts here
+  The two transplant headers are made from the 1.0.4.0 exe by the analysis scripts used to write the mod
+  (build_all_blob.py and gen_transplant.py, checked instruction by instruction by verify_blob.py), which work from
+  a large reverse-engineering database of both exes; they are not part of this source. What the headers hold is
+  1.0.4.0's own code and the list of its addresses. They are not meant to be edited by hand.
+  lamp_models.h is a table of the shader slots and draw buckets of each lamp model in the original lamppost.img and
+  in FusionFix 5.1.2's GTAIV.EFLC.FusionFix.img, read from them by gen_lamp_models.py (not part of this source: it
+  needs the game's archive key).
 
 Build
   Needs LLVM (clang, lld-link, llvm-dlltool). Run build.bat (Windows) or build.sh in this folder; the plugin
