@@ -1,7 +1,7 @@
 # GTAIV.GraphicsRestore
 
-Adds the Xbox 360's 2x MSAA to the current Steam version of Grand Theft Auto IV (1.2.0.59, the "Complete Edition"),
-and can bring back other graphics features from older and console versions. It runs on top of
+Adds back Xbox 360-like MSAA to the current Steam version of Grand Theft Auto IV (1.2.0.59, the "Complete Edition"),
+and can bring back other graphical features from older PC builds and console versions. It runs on top of
 [FusionFix](https://github.com/ThirteenAG/GTAIV.EFLC.FusionFix).
 
 > [!WARNING]
