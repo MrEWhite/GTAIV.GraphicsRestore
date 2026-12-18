@@ -45,6 +45,7 @@
 #define CE_PREF_SHADOW_DENSITY 0x1160ea8   /* preference: Night Shadows 0-3 in 1.2.0.59, Shadow Density 0-16 here */
 #define CE_PREF_SHADOW_QUALITY 0x1160eac   /* menu preference: Shadow Quality, 0 (off) to 4 (Very High) */
 #define CE_MODEL_INFOS         0x1295cd8   /* model info pointers, by model index */
+#define CE_DEVICE_WRAPPER      0x17ed8d8   /* pointer to the game's Direct3D device wrapper */
 
 #define OLD_SHADOW_COUNT      0xfc3d00     /* number of lamp/headlight shadows (Shadow Density) */
 #define OLD_SHADOW_QUALITY    0xfc3d04     /* Shadow Quality */
@@ -82,6 +83,7 @@ typedef struct {
     u8 fusionfix;                                     /* FusionFixShadows (0): FusionFix's options and changes */
     u8 tree_imposters_1040;                           /* TreeImpostersAs1040 (1) */
     u8 tree_stipple_1040;                             /* TreeStippleAs1040 (1) */
+    u8 occlusion_fix;                                 /* ShadowLightOcclusionFix (0): 0 or 1, nothing else */
 } shadow_settings;
 extern shadow_settings g_settings;
 void read_settings(void);                             /* at start-up, once the 1.0.4.0 code is loaded */
@@ -99,7 +101,7 @@ extern volatile u32 g_end_pass_skips, g_begin_pass_skips;
 /* ---------------------------------------------------------------- render_targets.c */
 enum { RT_LAMP_ATLAS, RT_HEMI_CUBE, RT_SUN_DEPTH, RT_SUN_MAP, RT_POINT_DEPTH, RT_POINT_COLOUR, RT_COUNT };
 extern void *g_rt[RT_COUNT];
-void create_shadow_targets(u32 tile, u32 a2, u32 a3); /* called by the 1.0.4.0 code */
+void create_shadow_targets(u32 tile, u32 sun_bits_per_pixel, u32 third);   /* called by the 1.0.4.0 code */
 void shadow_targets_per_frame(u32 frame);             /* Shadow Quality changes; old targets released */
 void keep_ce_off_lamp_maps(void);                     /* 1.2.0.59 no longer makes or resizes the lamp maps */
 void free_unused_ce_maps(void);                       /* 1.2.0.59's unused cascade maps made tiny */
@@ -132,6 +134,7 @@ void lamp_phase_thunk(void);
 void light_selection(void);
 i32 lamp_shadow_slot(i32 id, i32 stat, u32 flags);
 void lamp_shadow_vars(i32 slot);
+void send_occlusion_switch(void);                     /* render thread, per light with a shadow */
 void copy_light_entries(void);
 
 /* ---------------------------------------------------------------- vehicles.c */

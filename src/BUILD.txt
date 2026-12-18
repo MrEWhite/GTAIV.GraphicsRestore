@@ -84,7 +84,7 @@ Layout
 
 Shader files
   The release's shader folders are FusionFix's shader files, changed by this project (the changes are those
-  described below; last changed December 2026, for version 0.2.1). They are made, for each FusionFix version, by
+  described below; last changed December 2026, for version 0.2.2). They are made, for each FusionFix version, by
       python tools/build_shader_sets.py <FusionFix shaders> <1.2.0.59 shaders> <1.0.4.0 shaders> <output> <label>
   from three folders of shader files:
       <FusionFix shaders>  update\common\shaders\win32_30 of the FusionFix release (5.1.2, or the dev build)
@@ -108,7 +108,9 @@ Shader files
   The Shadows folder's shaders are made from FusionFix's and 1.0.4.0's by build_shaders_a.py,
   imposter_transplant.py and shadow_effects.py; for the dev build, FusionFix's perspective lamp shadows and lamp
   shadow fade (for its own night-shadow slots) are taken out of the lamp lighting first, as the 1.0.4.0 lamp
-  shadows have neither. Then they go through build_stipple.py and build_a2m.py as above.
+  shadows have neither. The program of the lights that have a shadow (deferred_lighting.fxc, pixel shader 14)
+  holds both ambient occlusion curves, 1.0.4.0's and FusionFix's; register c199.x, which the plugin sets, picks one
+  ([Shadows] ShadowLightOcclusionFix). Then they go through build_stipple.py and build_a2m.py as above.
 
 Generated headers not made by the scripts here
   The two transplant headers are made from the 1.0.4.0 exe by the analysis scripts used to write the mod

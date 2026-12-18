@@ -8,7 +8,9 @@ the shadow lookup is replaced with the exact 1.0.4.0 math:
   * 4-tap rotated filter with 1.0.4.0's fixed tap offsets and tap clamping
   * 1.0.4.0 paraboloid mapping (0.5 / -0.5 scale, 0.501953125 centre)
   * 1.0.4.0 fixed 0.1 normal offset
-and ps 14 gets the 1.0.4.0 ambient occlusion curve back.
+and ps 14 gets the 1.0.4.0 ambient occlusion curve back, with FusionFix's kept beside it: register c199.x,
+which the mod sets for every shadowed light (lamps.c), picks 1.0.4.0's (0) or FusionFix's (1, the mod's
+ShadowLightOcclusionFix option).
 Everything else (G-buffer decoding, log depth, atlas placement, FusionFix markers) is kept.
 """
 import os
@@ -23,6 +25,9 @@ from asm9 import asm  # noqa: E402
 LOCAL_LIGHTS = (14, 15, 17)
 SCRATCH = ('r12', 'r13', 'r14', 'r15', 'r16', 'r17')
 NEW_CONSTS = ('c100', 'c101', 'c102', 'c103', 'c104', 'c105')
+# .x: 0 = 1.0.4.0's ambient occlusion curve, 1 = FusionFix's. No shader of the game, FusionFix or the mod reads c199
+# from the device (build_stipple.py's programs define a c199 of their own, which stays inside them).
+OCCLUSION_SWITCH = 'c199'
 
 DEFS = [
     'def c100, 3, 4.27199984, 0, 0',                                   # per-pixel noise
@@ -193,13 +198,19 @@ def patch_local(blob, index):
     c.replace(i, i + 3, [off.replace('r20.x', 'c104.x')])
     assert not re.search(r'\br20\b', '\n'.join(c.lines)), 'r20 still referenced'
 
-    # Ambient occlusion (ps 14): sat(ao + 0.5) -> sat(ao*ao*0.5 + ao), as in 1.0.4.0
+    # Ambient occlusion (ps 14): FusionFix dims a shadowed light like an unshadowed one, by sat(ao + 0.5); 1.0.4.0
+    # dims it by sat(ao*ao*0.5 + ao), which leaves next to nothing where the baked occlusion is strong (tunnels).
+    # 1.0.4.0's is worked out as before, FusionFix's line is kept (into r12, free after the filter), and the switch
+    # picks one: "cmp" passes 1.0.4.0's value through untouched when the switch is 0.
     if index == 14:
         i = c.find_one(r'add_sat r\d+\.[xyzw], r\d+\.[xyzw], c\d+\.[xyzw]')
         dst_, src_, kk = re.fullmatch(r'add_sat (r\d+\.[xyzw]), (r\d+\.[xyzw]), (c\d+\.[xyzw])', c.lines[i]).groups()
         name, comp = kk.split('.')
         assert c.const(name)['xyzw'.index(comp)] == 0.5
-        c.replace(i, i + 1, [f'mul {dst_}, {src_}, {src_}', f'mad_sat {dst_}, {dst_}, c105.x, {src_}'])
+        assert not re.search(rf'\b{OCCLUSION_SWITCH}\b', '\n'.join(c.lines)), f'{OCCLUSION_SWITCH} already used'
+        c.replace(i, i + 1, [f'mul {dst_}, {src_}, {src_}', f'mad_sat {dst_}, {dst_}, c105.x, {src_}',
+                             f'add_sat r12.x, {src_}, {kk}',
+                             f'cmp {dst_}, -{OCCLUSION_SWITCH}.x, {dst_}, r12.x'])
 
     # Constants go after the existing defs (FusionFix's c219 marker stays first)
     j = next(i for i, l in enumerate(c.lines) if l.startswith('dcl'))

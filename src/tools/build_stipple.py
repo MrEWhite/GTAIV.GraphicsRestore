@@ -24,6 +24,8 @@ intended text.
 New registers: temps unused by the program; c199 = (3.996, 4, 0.125, 0.25) and c159 = (0, -1, -0, 0) defined in the
 program (no shader of the game or FusionFix uses c159 or c199; c199.z is 1.2.0.59's 0.125, kept though c198.y
 stands in for it); c198 = (switch, 0.125 or the scaled one, 0, 0) from the device (no shader uses it either).
+(The Shadows folder's lamp lighting reads the device's c199 as a switch of its own, patch_shadows.py. A constant
+defined in a program belongs to that program alone, so the c199 defined here and the device's never meet.)
 """
 import glob
 import os

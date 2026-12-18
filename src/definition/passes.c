@@ -61,16 +61,16 @@ typedef struct {
 } pass;
 
 static pass g_stipple = {
-    g_stipple_pass_code,
-    "stipple smoothing: drawn as a pass of its own, in place of FusionFix's stipple filter\r\n",
-    "stipple smoothing: FusionFix's stipple filter pass was not found (it does not run, or its shader is not the one "
-    "known) - the smoothing stays in the composite\r\n",
+    .code = g_stipple_pass_code,
+    .drawn = "stipple smoothing: drawn as a pass of its own, in place of FusionFix's stipple filter\r\n",
+    .not_found = "stipple smoothing: FusionFix's stipple filter pass was not found (it does not run, or its shader "
+                 "is not the one known) - the smoothing stays in the composite\r\n",
 };
 static pass g_dof = {
-    g_dof_pass_code,
-    "depth of field: drawn as a pass of its own, in place of FusionFix's depth of field pass\r\n",
-    "depth of field: FusionFix's depth of field pass was not found (it does not run, or its shader is not the one "
-    "known) - the depth of field stays in the composite\r\n",
+    .code = g_dof_pass_code,
+    .drawn = "depth of field: drawn as a pass of its own, in place of FusionFix's depth of field pass\r\n",
+    .not_found = "depth of field: FusionFix's depth of field pass was not found (it does not run, or its shader is "
+                 "not the one known) - the depth of field stays in the composite\r\n",
 };
 
 static d3d_fn_set_pixel_shader g_set_pixel_shader;    /* the device's own */

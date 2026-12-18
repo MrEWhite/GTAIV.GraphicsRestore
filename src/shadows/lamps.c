@@ -10,8 +10,12 @@
  *
  * With FusionFixShadows = 1, FusionFix's "Extra Night Shadows" Off (5.x) keeps lamp shadows to interiors, as in
  * FusionFix (fusionfix.c); with 0 lamps cast everywhere, as in 1.0.4.0.
+ *
+ * With ShadowLightOcclusionFix = 1 the lights that have a shadow are dimmed by baked ambient occlusion as FusionFix
+ * dims them (send_occlusion_switch); with 0 as 1.0.4.0 does.
  */
 #include "shadows_internal.h"
+#include "../core/d3d9.h"
 
 void *g_lamp_phases[N_LAMP_PHASES];
 u32 g_lamp_phase_count;
@@ -145,6 +149,23 @@ i32 lamp_shadow_slot(i32 id, i32 stat, u32 flags) {
 }
 void lamp_shadow_vars(i32 slot) {
     ((void (*)(i32))OLD_FN(97A780))(slot);
+    send_occlusion_switch();
+}
+
+/* ShadowLightOcclusionFix (settings.c). The shader of the lights that have a shadow (the Shadows folder's
+   deferred_lighting.fxc, pixel shader 14; tools/patch_shadows.py) dims the light by the surface's baked ambient
+   occlusion with 1.0.4.0's curve when register c199.x is 0 and with FusionFix's when it is 1. c199 is no shader
+   variable's register there, so the game never sets it, and no other shader reads it from the device (the material
+   shaders with the original stipple have a c199 of their own, defined inside them, which the device's value never
+   reaches). The mod sends it itself: for every light drawn with a shadow, right after the light's shadow variables
+   and through the device wrapper, as the game sends its own constants (the wrapper puts it into its command buffer
+   or passes it on, in order with the light's draw). Sent for 0 as well, so the register is never what something
+   else left in it. */
+#define OCCLUSION_SWITCH 199
+void send_occlusion_switch(void) {
+    static const float values[2][4] = {{0.0f, 0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f, 0.0f}};
+    void *wrapper = *(void **)CE(CE_DEVICE_WRAPPER);
+    if (wrapper) dev_set_pixel_shader_constant_f(wrapper, OCCLUSION_SWITCH, values[g_settings.occlusion_fix], 1);
 }
 
 /* 1.0.4.0 974f60, called by the scene update (8736c0) where 1.2.0.59 calls its own copy 925b10 (at ae4f23): the 16

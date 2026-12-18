@@ -34,23 +34,24 @@ static void rt_release(void *rt) {
     }
 }
 
-static void *create_rt(const char *name, const u8 *desc, u32 w, u32 h, u32 a5) {
+static void *create_rt(const char *name, const u8 *desc, u32 w, u32 h, u32 bits_per_pixel) {
     void *factory = *(void **)CE(0x17f5630);          /* grcTextureFactoryPC (1.0.4.0 [175b524]) */
-    return ((fn_create_rt)VT(factory, 0x38 / 4))(factory, name, 3, w, h, a5, (void *)desc);
+    return ((fn_create_rt)VT(factory, 0x38 / 4))(factory, name, 3, w, h, bits_per_pixel, (void *)desc);
 }
 
 static u32 rt_width(void *rt) {
     return rt ? ((u32 (__attribute__((thiscall)) *)(void *))VT(rt, 0x20 / 4))(rt) : 0;
 }
 
-/* 1.0.4.0 9749e0 (cdecl tile, a2, a3), called by the transplanted 975cd0: the same targets, sizes, formats and
-   descriptor fields, created in the same order. The previous targets are released a few frames later
-   (shadow_targets_per_frame), because render commands already queued may still use them; 1.0.4.0 released them
-   at once from its device-reset callback. */
-void create_shadow_targets(u32 tile, u32 a2, u32 a3) {
+/* 1.0.4.0 9749e0 (cdecl), called by the transplanted 975cd0: the same targets, sizes, formats and descriptor
+   fields, created in the same order. Its arguments are the size of a tile, the sun targets' bits per pixel and a
+   third one that 9749e0 only remembers, to tell whether anything changed (975cd0 passes 32 and 8). The previous
+   targets are released a few frames later (shadow_targets_per_frame), because render commands already queued may
+   still use them; 1.0.4.0 released them at once from its device-reset callback. */
+void create_shadow_targets(u32 tile, u32 sun_bits_per_pixel, u32 third) {
     *old_global(0x12b4257) = 0;
-    if (*(u32 *)old_global(OLD_TILE_SIZE) == tile && *(u32 *)old_global(0x12b4290) == a2 &&
-        *(u32 *)old_global(0x12b425c) == a3 && g_rt[RT_SUN_DEPTH])
+    if (*(u32 *)old_global(OLD_TILE_SIZE) == tile && *(u32 *)old_global(0x12b4290) == sun_bits_per_pixel &&
+        *(u32 *)old_global(0x12b425c) == third && g_rt[RT_SUN_DEPTH])
         return;                                       /* nothing changed */
     if (g_retired_pending)
         for (int i = 0; i < RT_COUNT; i++) rt_release(g_retired_rt[i]);
@@ -60,9 +61,9 @@ void create_shadow_targets(u32 tile, u32 a2, u32 a3) {
     }
     g_retired_frame = g_current_frame;
     g_retired_pending = 1;
-    *(u32 *)old_global(0x12b4290) = a2;
+    *(u32 *)old_global(0x12b4290) = sun_bits_per_pixel;
     *(u32 *)old_global(OLD_TILE_SIZE) = tile;
-    *(u32 *)old_global(0x12b425c) = a3;
+    *(u32 *)old_global(0x12b425c) = third;
 
     u8 d[0x40];                                       /* render target descriptor (1.0.4.0 409540 = 42d4b0) */
     memset(d, 0, sizeof d);
@@ -85,9 +86,9 @@ void create_shadow_targets(u32 tile, u32 a2, u32 a3) {
     *(u32 *)(d + 0xc) = 1;
     d[0x25] = 1;
     *(u32 *)(d + 0x2c) = 0xe;
-    g_rt[RT_SUN_DEPTH] = create_rt("SHADOW_MAP_0", d, 5 * tile, 5 * tile, a2);
+    g_rt[RT_SUN_DEPTH] = create_rt("SHADOW_MAP_0", d, 5 * tile, 5 * tile, sun_bits_per_pixel);
     *(u32 *)(d + 0x2c) = 4;
-    g_rt[RT_SUN_MAP] = create_rt("SHADOW_MAP_0_ALIAS", d, 5 * tile, 5 * tile, a2);
+    g_rt[RT_SUN_MAP] = create_rt("SHADOW_MAP_0_ALIAS", d, 5 * tile, 5 * tile, sun_bits_per_pixel);
 
     u32 point = tile;
     /* Lamp shadows need [ec4dc0] not 1/2/3 and at least 0x16800000 bytes of video memory (1.0.4.0 974cd0..974cf4).
@@ -170,11 +171,12 @@ void create_shadow_targets(u32 tile, u32 a2, u32 a3) {
    None of the changed bytes is inside a FusionFix code pattern (5.1.2, nor its current development source). */
 static u32 g_unused_maps_freed;
 
-/* 925430 (cdecl tile, a2, a3; the callers remove the arguments) for its two callers: nothing */
-static void ce_lamp_maps_none(u32 tile, u32 a2, u32 a3) {
+/* 925430 (cdecl, the same three arguments as create_shadow_targets; the callers remove them) for its two callers:
+   nothing */
+static void ce_lamp_maps_none(u32 tile, u32 sun_bits_per_pixel, u32 third) {
     (void)tile;
-    (void)a2;
-    (void)a3;
+    (void)sun_bits_per_pixel;
+    (void)third;
 }
 
 /* called by install(), after everything else is in place */

@@ -3,7 +3,7 @@
    files in the same order. Not to be edited by hand. */
 #define N_SHADOW_FILES 81
 static const mod_file g_shadow_files[N_SHADOW_FILES] = {
-    {"common\\shaders\\win32_30\\deferred_lighting.fxc", 101588, 0xe15cf2a8},
+    {"common\\shaders\\win32_30\\deferred_lighting.fxc", 101624, 0x483f2a3f},
     {"common\\shaders\\win32_30\\gta_cubemap_reflect.fxc", 55176, 0x0d0de2e3},
     {"common\\shaders\\win32_30\\gta_cutout_fence.fxc", 56607, 0x7cfeebac},
     {"common\\shaders\\win32_30\\gta_decal.fxc", 56526, 0xb2108eda},
@@ -87,7 +87,7 @@ static const mod_file g_shadow_files[N_SHADOW_FILES] = {
 };
 #define N_SHADOW_DEV_FILES 81
 static const mod_file g_shadow_dev_files[N_SHADOW_DEV_FILES] = {
-    {"common\\shaders\\win32_30\\deferred_lighting.fxc", 101955, 0x2cf5e995},
+    {"common\\shaders\\win32_30\\deferred_lighting.fxc", 101991, 0x3a43a210},
     {"common\\shaders\\win32_30\\gta_cubemap_reflect.fxc", 58257, 0x3fd39964},
     {"common\\shaders\\win32_30\\gta_cutout_fence.fxc", 59688, 0x7c3b431b},
     {"common\\shaders\\win32_30\\gta_decal.fxc", 59607, 0xa26867d6},

@@ -1,7 +1,7 @@
 # GTAIV.GraphicsRestore
 
-Adds back Xbox 360-like MSAA to the current Steam version of Grand Theft Auto IV (1.2.0.59, the "Complete Edition"),
-and can bring back other graphical features from older PC builds and console versions. It runs on top of
+Adds back Xbox 360-like MSAA to the current Steam version of Grand Theft Auto IV (1.2.0.59, the "Complete
+Edition"), and can bring back other graphical features from older PC builds and console versions. It runs on top of
 [FusionFix](https://github.com/ThirteenAG/GTAIV.EFLC.FusionFix).
 
 > [!WARNING]
@@ -91,6 +91,11 @@ full resolution.
 With `[Shadows]` on, set **Shadow Density** to 16 in the Graphics menu for 1.0.4.0's shadows at their highest
 setting. The mod turns the game's Night Shadows option back into 1.0.4.0's 0-16 slider.
 
+If you use [Various Fixes](https://github.com/valentyn-l/GTAIV.EFLC.Various.Fixes) with `[Shadows]` on, also set
+`ShadowLightOcclusionFix=1`. Various Fixes gives some tunnels lights that cast shadows, and 1.0.4.0's lighting
+leaves such lights almost dark inside a tunnel, so the tunnel goes black around the player. The option, made for
+this, dims them the way FusionFix does; it is off by default because it isn't how 1.0.4.0 behaves.
+
 ## How it works
 
 - **MSAA.** While the game draws its G-buffer, the mod hands it 2x targets. It then uses DXVK's Vulkan interop to
@@ -135,6 +140,8 @@ script changes, and how the generated headers are made.
 
 - The mod is written for FusionFix 5.1.2 and its dev builds. If a FusionFix update changes its shaders, this mod
   needs new shader files to match, and the log will tell you when the files in place don't.
+- With [Various Fixes](https://github.com/valentyn-l/GTAIV.EFLC.Various.Fixes) and `[Shadows]` on, set
+  `ShadowLightOcclusionFix=1`, or some tunnels go black around the player (see Settings above).
 - Before changing anything in the game's code, the mod checks that the code is what it expects. If it isn't (a
   different game version, or another mod has changed the same code), that part is skipped and the log says why.
 

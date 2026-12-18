@@ -21,8 +21,7 @@
 #include "shadows_internal.h"
 #include "../core/d3d9.h"
 
-/* the device wrapper (1.2.0.59) */
-#define CE_DEVICE_WRAPPER  0x17ed8d8   /* pointer to it */
+/* the device wrapper (1.2.0.59; CE_DEVICE_WRAPPER points to it) */
 #define CE_RS_CACHE        0x17ed9a8   /* remembered render states */
 #define CE_SS_CACHE        0x17edda8   /* remembered sampler states */
 
