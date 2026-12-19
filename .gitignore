@@ -1,0 +1,4 @@
+obj/
+*.asi
+*.lib
+__pycache__/
