@@ -66,8 +66,3 @@ void *all_stips_texture(void *d) {
     g_state = 1;
     return t;
 }
-
-/* the texture if it was made, without making it */
-void *all_stips_made(void) {
-    return g_state == 1 ? g_texture : 0;
-}

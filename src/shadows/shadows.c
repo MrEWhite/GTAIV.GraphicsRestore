@@ -264,27 +264,6 @@ static void install_device_states(void) {
     log_text("shadow-phase device states: 1.0.4.0 values at the start of every 1.0.4.0 shadow phase\r\n");
 }
 
-/* A copy of the first n bytes (at most 11, whole instructions) of the game's function at 'at' followed by a jump
-   back to the rest of it: calling the copy runs the function as it was. 0 if no memory could be had. The copies
-   share one page. */
-u8 *function_head_copy(u32 at, u32 n) {
-    static u8 *page;
-    static u32 used;
-    if (!page || used + 16 > 4096) {
-        page = VirtualAlloc(0, 4096, MEM_COMMIT_RESERVE, PAGE_EXECUTE_READWRITE);
-        used = 0;
-        if (!page) return 0;
-    }
-    u8 *t = page + used;
-    used += 16;
-    memcpy(t, (void *)CE(at), n);
-    t[n] = 0xE9;
-    u32 rel = CE(at + n) - (u32)(t + n + 5);
-    memcpy(t + n + 1, &rel, 4);
-    FlushInstructionCache(GetCurrentProcess(), t, 16);
-    return t;
-}
-
 /* the sun: 1.0.4.0's phase in place of the cascade phase, its lighting setup, and its cull for the 1.0.4.0 phases
    (g_ce_cull_rest, the rest of 1.2.0.59's cull, was made by install()) */
 static void install_sun(void) {

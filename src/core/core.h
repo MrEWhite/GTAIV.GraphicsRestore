@@ -3,7 +3,8 @@
  *
  * What every part of the mod shares: basic types, the Windows functions it uses, the log file, the settings file,
  * the check of the mod's files in the game folder, game addresses and the helpers that check and patch the game's
- * code. Every feature folder (shadows/, definition/, stipple/, msaa/) includes this; Direct3D 9 is in d3d9.h.
+ * code. Every feature folder (shadows/, definition/, stipple/, msaa/, grass/) includes this; Direct3D 9 is in
+ * d3d9.h.
  *
  * Game addresses
  *   The mod is written for the GTA IV 1.2.0.59 Steam exe, also called CE ("Complete Edition") in this source.
@@ -24,7 +25,7 @@ typedef void *HANDLE;
 typedef int BOOL;
 
 #define GR_NAME    "GTAIV.GraphicsRestore"
-#define GR_VERSION "0.2.2"
+#define GR_VERSION "0.3.0"
 #define FUSIONFIX_ASI "GTAIV.EFLC.FusionFix.asi"    /* the mod only starts when FusionFix is loaded */
 
 /* ---------------------------------------------------------------- Windows (kernel32) */
@@ -101,9 +102,8 @@ static inline void log_first_call(u32 bit, const char *what) {
 /* ---------------------------------------------------------------- the background thread
    A thread of the mod's own for everything that touches files while the game runs: it writes the log and, about 4
    times a second, runs each feature's background function (shadows_background, definition_background,
-   stipple_background). Started by
-   the first feature that needs it once the game runs (background_start, any thread, once); game threads never wait
-   for it. */
+   stipple_background). Started by the first feature that needs it once the game runs (background_start, any
+   thread, once); game threads never wait for it. */
 void background_start(void);
 
 /* ---------------------------------------------------------------- files */
@@ -164,12 +164,15 @@ int calls_to(u32 at, u32 to);
 /* These write over the game's code (addresses as above). */
 void write_code(u32 at, const void *bytes, u32 n);
 void patch_jmp(u32 at, void *dest);                   /* 5-byte jmp dest */
+void patch_jmp_over(u32 at, u32 n, void *dest);       /* jmp dest and nops over n bytes (whole instructions, 5 to 16) */
 void patch_call(u32 at, void *dest);                  /* 5-byte call dest */
+/* A copy of the n bytes at 'at' (at most 11: whole instructions that run the same anywhere), then a jump to what
+   comes after them - of a function's first bytes: the function as it was. 0: no memory. Start-up only. */
+u8 *function_head_copy(u32 at, u32 n);
 
 /* ---------------------------------------------------------------- the game's original stipple texture
    all_stips (all_stips.c); render thread only */
 void *all_stips_texture(void *real_device);           /* made the first time (0: could not be made) */
-void *all_stips_made(void);                           /* 0 if not made (yet) */
 
 /* ---------------------------------------------------------------- FusionFix (fusionfix.c) */
 extern HANDLE g_ff_module;                            /* FusionFix (always loaded when the mod runs) */

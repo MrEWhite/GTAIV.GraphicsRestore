@@ -7,7 +7,9 @@
  * the fade) covers sample s where  alpha >= (s + 1) / 2 - o / 8,  o = 3, 1, 0, 2 by the pixel's (x, y) parity (its
  * RB_COLORCONTROL offsets 0x87, from the Xenia traces), with no alpha test; its tree shader also spreads the leaves'
  * colour over their see-through edges (the most of the texture at the pixel and 1/64 away in u and v). Those
- * samples, averaged by the edge pass, give the soft-edged foliage of the 360.
+ * samples, averaged by the edge pass, give the soft-edged foliage of the 360. FusionFix's Tree Alpha option (c221.w)
+ * moves the trees' ramp by as much as it moves FusionFix's own leaf cut; at Console (and above, which only its
+ * OverrideTreeAlpha can set) the ramp is the 360's (tools/build_a2m.py).
  *
  * Direct3D 9 has no way for a shader to pick the samples it covers, so the mod draws each such draw twice, one sample
  * each (D3DRS_MULTISAMPLEMASK 1, then 2, or the other way round), with c138 = (1, the sample's 0.5 or 1.0, h, 0): the

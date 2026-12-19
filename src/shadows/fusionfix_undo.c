@@ -1,5 +1,6 @@
 /*
- * GTAIV.GraphicsRestore - shadows: FusionFix's changes to what casts shadows, undone (FusionFixShadows = 0).
+ * GTAIV.GraphicsRestore - shadows: FusionFix's changes to the lights and to what casts shadows, undone
+ * (FusionFixShadows = 0).
  *
  * FusionFix changes the lights, models and scans the 1.0.4.0 shadow system takes in. With FusionFixShadows = 0 each
  * is put back to the game's own, so the shadows are 1.0.4.0's through and through; with 1 only the tree models are
@@ -27,6 +28,15 @@
  *   tree models       CModelInfoStore::allocateBaseModel (9dbd20): DynamicShadowsForTrees (default 1) makes trees
  *                     full models, which break the 1.0.4.0 tree shadows (batched trees and imposters, trees.c);
  *                     undone with FusionFixShadows = 1 as well.
+ *   off-screen lights newer FusionFix versions keep lights that the game (1.0.4.0 as well) does not make: those of
+ *                     cars and bikes outside the view (CVehicle::DoVehicleLights, a435e0) and those of lampposts
+ *                     and buildings outside the view (CEntity::ProcessLightsForEntity, c1db60: called again by
+ *                     FusionFix for the ones the game left out, and carried on past the game's 35 m limit). The
+ *                     game's own tests are made just before FusionFix's hooks, so a light is made only when the
+ *                     game makes it.
+ *   searchlight       FusionFix (5.x and newer, its FixHelicopterSearchlights option) decides which police
+ *                     helicopter draws the searchlight, or lets every one draw its own. The game's own rule is put
+ *                     back: the first helicopter of a frame that can draw it does (CHeli::PreRender2, b69d80).
  *   (FusionFix's replacement lamp models and its stipple texture: lamp_models.c and trees.c.)
  */
 #include "shadows_internal.h"
@@ -340,30 +350,149 @@ __attribute__((naked, used)) static void base_model_thunk(void) {
                      "jmpl *_g_alloc_instance");
 }
 
+/* ---------------------------------------------------------------- off-screen lights: vehicles
+   CVehicle::DoVehicleLights (a435e0; the vehicle in esi) leaves at once when the vehicle is not in the view being
+   drawn:
+       a43610  jne a44caa                    vehicle lights are switched off altogether (a44caa: the function's exit)
+       a43616  mov eax, [159b75c]            the bit of the view being drawn
+       a4361b  test [esi+8], eax             the views the vehicle is in
+       a4361e  je a44caa                     <- newer FusionFix versions hook this jump, and go on for nearby traffic
+   The "mov" becomes a jump to vehicle_lights_thunk, which makes the same test first. A vehicle out of view leaves by
+   the game's own exit, so FusionFix's hook only ever sees vehicles in view, which it leaves alone; a vehicle in view
+   goes back to the game's test. */
+u32 g_view_bit;                                       /* CE(159b75c) */
+u32 g_vehicle_lights_test;                            /* CE(a4361b): the game's test */
+u32 g_vehicle_lights_exit;                            /* CE(a44caa) */
+__attribute__((naked, used)) static void vehicle_lights_thunk(void) {
+    __asm__ volatile("movl _g_view_bit, %eax\n\t"
+                     "movl (%eax), %eax\n\t"              /* the instruction replaced: mov eax, [159b75c] */
+                     "testl %eax, 8(%esi)\n\t"            /* is the vehicle in the view? */
+                     "jne 1f\n\t"
+                     "jmpl *_g_vehicle_lights_exit\n"     /* no: it makes no lights */
+                     "1:\n\t"
+                     "jmpl *_g_vehicle_lights_test");     /* yes: on with the game's code */
+}
+
+/* ---------------------------------------------------------------- off-screen lights: lampposts and buildings
+   CEntity::ProcessLightsForEntity (c1db60; the entity in esi, its frame in ebp) makes the lights of an entity.
+   Newer FusionFix versions make it do so in two more cases, and both are taken out again.
+
+   1. Who calls it. The game calls it in one place, the entity's pre-render (a32820). FusionFix calls it too, after
+   the game's pass, for the fixtures near the camera that the game did not pre-render. A call that returns into
+   FusionFix leaves by the function's own exit, before anything is done:
+       c1db82  je c1e1eb                     one of the function's first tests (c1e1eb: its exit)
+       c1db88  mov eax, [esi+0x28]
+       c1db8b  and eax, 0x3c0                <- becomes a jump to fixture_lights_caller_thunk
+       c1db90  cmp eax, 0x80
+   edx is free there (c1dba4 is the first to set it). */
+u32 g_fixture_lights_continue;                        /* CE(c1db90) */
+u32 g_fixture_lights_exit;                            /* CE(c1e1eb) */
+__attribute__((naked, used)) static void fixture_lights_caller_thunk(void) {
+    __asm__ volatile("movl 4(%ebp), %edx\n\t"             /* where the call returns to: */
+                     "cmpl _g_ff_start, %edx\n\t"
+                     "jb 1f\n\t"
+                     "cmpl _g_ff_end, %edx\n\t"
+                     "jb 2f\n"
+                     "1:\n\t"                              /* into the game: the instruction replaced, and on */
+                     "andl $0x3c0, %eax\n\t"
+                     "jmpl *_g_fixture_lights_continue\n"
+                     "2:\n\t"                              /* into FusionFix: no lights */
+                     "jmpl *_g_fixture_lights_exit");
+}
+
+/* 2. How far. An entity that is not in the view makes its lights within 35 m of the camera only:
+       c1dbf2  addss xmm2, xmm1              the distance to the camera, squared ...
+       c1dbf6  addss xmm2, xmm0
+       c1dbfa  comiss xmm2, [e8b800]         ... against 35 * 35   <- newer FusionFix versions hook this, and go on
+       c1dc01  ja c1e1eb                                               when one of the entity's lights is near
+   The two "addss" become a jump to fixture_lights_range_thunk, which makes them and the game's comparison first.
+   Further than 35 m the entity leaves by the function's exit; nearer, it goes back to the game's comparison, where
+   FusionFix's hook leaves it alone. eax is free there. */
+#define FIXTURE_LIGHTS_RANGE_SQUARED 1225.0f         /* 35 * 35: what the game has at e8b800 */
+u32 g_fixture_lights_range;                           /* CE(e8b800) */
+u32 g_fixture_lights_compare;                         /* CE(c1dbfa): the game's comparison */
+__attribute__((naked, used)) static void fixture_lights_range_thunk(void) {
+    __asm__ volatile("addss %xmm1, %xmm2\n\t"             /* the two instructions replaced */
+                     "addss %xmm0, %xmm2\n\t"
+                     "movl _g_fixture_lights_range, %eax\n\t"
+                     "comiss (%eax), %xmm2\n\t"
+                     "jbe 1f\n\t"                          /* the opposite of the game's "ja" */
+                     "jmpl *_g_fixture_lights_exit\n"      /* further away: no lights */
+                     "1:\n\t"
+                     "jmpl *_g_fixture_lights_compare");   /* within 35 m: on with the game's code */
+}
+
+/* ---------------------------------------------------------------- the helicopter searchlight
+   CHeli::PreRender2 (b69d80; the helicopter in edi) draws the searchlight once a frame: it remembers the frame it
+   last drew it in ([1670cd0]) and compares that with the frame counter ([1173604]).
+       b69f14  cmp byte [edi+0x2030], 0      the beam is blocked:
+       b69f1b  jne b6a324                    no searchlight (b6a324: the function's exit)
+       b69f21  mov eax, [1670cd0]
+       b69f26  cmp eax, [1173604]            drawn in this frame already:
+       b69f2c  je b6a324                     no searchlight
+       ...
+       b69f86  mov [1670cd0], ecx            drawn: the frame is remembered (ecx: this frame, or the value as it was
+                                             when 47c2e0 returns non-zero)
+   So the first helicopter of a frame that can draw the searchlight does. FusionFix writes to [1670cd0] at the start
+   of the function, to let one helicopter through and stop the others (FixHelicopterSearchlights = 1), or takes the
+   comparison at b69f21 out (2). The mod keeps the frame the game remembered in a variable of its own,
+   g_searchlight_frame:
+     - searchlight_test_thunk, in place of the "cmp" at b69f14, puts it back into [1670cd0] and makes the game's
+       comparison with it, whatever is left of that comparison in the game's code;
+     - searchlight_store_thunk, in place of the "mov" at b69f86, takes over what the game stores. */
+u32 g_searchlight_frame;                              /* the frame the game last drew the searchlight in */
+u32 g_game_searchlight_frame;                         /* CE(1670cd0): where the game keeps it */
+u32 g_frame_counter;                                  /* CE(1173604) */
+u32 g_searchlight_test;                               /* CE(b69f21): the game's comparison */
+u32 g_searchlight_exit;                               /* CE(b6a324) */
+u32 g_searchlight_stored;                             /* CE(b69f8c): after the game's "mov" */
+__attribute__((naked, used)) static void searchlight_test_thunk(void) {
+    __asm__ volatile("cmpb $0, 0x2030(%edi)\n\t"          /* the instruction replaced, and the jump after it */
+                     "jne 1f\n\t"
+                     "movl _g_searchlight_frame, %eax\n\t"
+                     "movl _g_game_searchlight_frame, %ecx\n\t"
+                     "movl %eax, (%ecx)\n\t"               /* the game's value, back where the game keeps it */
+                     "movl _g_frame_counter, %ecx\n\t"
+                     "cmpl (%ecx), %eax\n\t"               /* the game's comparison */
+                     "je 1f\n\t"
+                     "jmpl *_g_searchlight_test\n"         /* not drawn in this frame yet: on with the game's code */
+                     "1:\n\t"
+                     "jmpl *_g_searchlight_exit");
+}
+__attribute__((naked, used)) static void searchlight_store_thunk(void) {
+    __asm__ volatile("pushl %edx\n\t"
+                     "movl _g_game_searchlight_frame, %edx\n\t"
+                     "movl %ecx, (%edx)\n\t"               /* the instruction replaced: mov [1670cd0], ecx */
+                     "popl %edx\n\t"
+                     "movl %ecx, _g_searchlight_frame\n\t"
+                     "jmpl *_g_searchlight_stored");
+}
+
 /* ---------------------------------------------------------------- start-up */
 
-/* "jmp thunk" and nops over the first n bytes (whole instructions, as expected) of the game's function at 'at';
+/* A jump to 'thunk' over the first n bytes (whole instructions, as expected) of the game's function at 'at';
    returns the copy of those bytes that goes on with the function, or 0 when they are not as expected */
 static u32 hook_head(u32 at, const u8 *expected, u32 n, void *thunk, const char *what) {
     if (!expect_code(at, expected, n, what)) return 0;
     u32 rest = (u32)function_head_copy(at, n);
     if (!rest) return 0;
-    u8 jmp[16] = {0xE9};
-    u32 rel = (u32)thunk - (CE(at) + 5);
-    memcpy(jmp + 1, &rel, 4);
-    for (u32 i = 5; i < n; i++) jmp[i] = 0x90;
-    write_code(at, jmp, n);
+    patch_jmp_over(at, n, thunk);
     return rest;
+}
+
+/* the 4 bytes at 'bytes' <- the address in this process of the game's 'address' (an instruction's operand) */
+static void put_address(u8 *bytes, u32 address) {
+    u32 a = CE(address);
+    memcpy(bytes, &a, 4);
 }
 
 /* Trees as full models (DynamicShadowsForTrees) are undone whatever FusionFixShadows says: 1.0.4.0's sun shadow
    draws trees as batched trees and tree imposters, and full tree models break the tree shadows. So are the shadows
    ExtraDynamicShadows gives tree models (model_flags_hook): those would be drawn on top of the imposters'. */
 static void install_tree_models_undo(void) {
-    u8 alloc_base[5] = {0xA1, 0, 0, 0, 0}, alloc_instance[5] = {0xA1, 0, 0, 0, 0};
-    u32 base_count = CE(0x103ad68), instance_count = CE(0x103ad74);
-    memcpy(alloc_base + 1, &base_count, 4);
-    memcpy(alloc_instance + 1, &instance_count, 4);
+    u8 alloc_base[5] = {0xA1}, alloc_instance[5] = {0xA1};   /* mov eax, [the number of base / instance models] */
+    put_address(alloc_base + 1, 0x103ad68);
+    put_address(alloc_instance + 1, 0x103ad74);
     g_alloc_instance = CE(0x9dbd90);
     if (expect_code(0x9dbd90, alloc_instance, 5, "instance model allocation") &&
         (g_alloc_base_rest = hook_head(0x9dbd20, alloc_base, 5, (void *)base_model_thunk, "base model allocation")))
@@ -377,13 +506,8 @@ static void install_tree_models_undo(void) {
                      : "model shadow flags: the game's (FusionFix's ExtraDynamicShadows undone)\r\n");
 }
 
-void install_fusionfix_undo(void) {
-    install_tree_models_undo();
-    if (g_settings.fusionfix) {
-        log_text("FusionFix's other changes to what casts shadows: kept (FusionFixShadows = 1)\r\n");
-        return;
-    }
-    /* vehicle lights and the car ground shadow */
+/* vehicle lights and the car ground shadow: StoreStaticShadow's arguments */
+static void install_vehicle_light_arguments(void) {
     static const u8 store_shadow[10] = {0xFF, 0x74, 0x24, 0x40, 0xF3, 0x0F, 0x10, 0x44, 0x24, 0x38};
     static const u8 ground_shadow[4] = {0x0F, 0x2F, 0x15, 0};   /* comiss xmm2, [threshold] at a3de18 */
     static const u8 pushes[5][5] = {{0x68, 0x04, 0x05, 0, 0}, {0x68, 0x04, 0x01, 0, 0}, {0x68, 0x00, 0x01, 0, 0},
@@ -402,8 +526,10 @@ void install_fusionfix_undo(void) {
                                                   "StoreStaticShadow")) != 0;
     log_text(ok ? "vehicle lights and the car ground shadow: as the game adds them\r\n"
                 : "vehicle lights: code not as expected - FusionFix's changes to them stay\r\n");
+}
 
-    /* lamp lights */
+/* lamp lights: their shadow flags */
+static void install_lamp_light_flags(void) {
     static const u8 flags_tail[8] = {0xC7, 0x44, 0x24, 0x4C, 0, 0, 0, 0};
     static const u8 flags_head[13] = {0x80, 0x7D, 0x34, 0x00, 0xB9, 0x01, 0, 0, 0, 0x89, 0x4C, 0x24, 0x18};
     if (expect_code(0xc1e5be, flags_head, 13, "lamp light flags") &&
@@ -414,8 +540,10 @@ void install_fusionfix_undo(void) {
         write_code(0xc1e61b, call, 8);
         log_text("lamp lights: their shadow flags as the game sets them\r\n");
     }
+}
 
-    /* the sun and interiors */
+/* the sun and interiors: the interior scan */
+static void install_interior_scan(void) {
     u8 mlo[0x24] = {0x56, 0x57, 0x8B, 0x7C, 0x24, 0x0C, 0x0F, 0xBF, 0x47, 0x2E, 0x8B, 0x0C, 0x85, 0, 0, 0, 0, 0x89,
                     0x4C, 0x24, 0x0C, 0x8B, 0x01, 0x8B, 0x40, 0x0C, 0xFF, 0xD0, 0x8B, 0x74, 0x24, 0x14, 0x3C, 0x02,
                     0x75, 0x64};
@@ -426,4 +554,84 @@ void install_fusionfix_undo(void) {
     if (expect_code(0xae5f00, mlo, sizeof mlo, "interior scan") &&
         (g_mlo_scan_rest = hook_head(0xae5f00, mlo, 6, (void *)mlo_scan_thunk, "interior scan")))
         log_text("sun phase and interiors: as the game scans them\r\n");
+}
+
+/* off-screen lights: vehicles */
+static void install_vehicle_lights_in_view(void) {
+    static const u8 lights_off[6] = {0x0F, 0x85, 0x94, 0x16, 0x00, 0x00};        /* a43610: jne a44caa */
+    u8 view_bit[5] = {0xA1};                                                      /* a43616: mov eax, [159b75c] */
+    static const u8 view_test[3] = {0x85, 0x46, 0x08};                            /* a4361b: test [esi+8], eax */
+    put_address(view_bit + 1, 0x159b75c);
+    if (!expect_code(0xa43610, lights_off, sizeof lights_off, "vehicle lights") ||
+        !expect_code(0xa43616, view_bit, sizeof view_bit, "vehicle lights") ||
+        !expect_code(0xa4361b, view_test, sizeof view_test, "vehicle lights")) {
+        log_text("vehicle lights: code not as expected - FusionFix's lights of vehicles out of view stay\r\n");
+        return;
+    }
+    g_view_bit = CE(0x159b75c);
+    g_vehicle_lights_test = CE(0xa4361b);
+    g_vehicle_lights_exit = CE(0xa44caa);
+    patch_jmp_over(0xa43616, sizeof view_bit, (void *)vehicle_lights_thunk);
+    log_text("vehicle lights: only of vehicles in view, as the game makes them\r\n");
+}
+
+/* off-screen lights: lampposts and buildings */
+static void install_fixture_lights(void) {
+    static const u8 caller_site[19] = {0x0F, 0x84, 0x63, 0x06, 0x00, 0x00,       /* c1db82: je c1e1eb */
+                                       0x8B, 0x46, 0x28,                         /* c1db88: mov eax, [esi+0x28] */
+                                       0x25, 0xC0, 0x03, 0x00, 0x00,             /* c1db8b: and eax, 0x3c0 */
+                                       0x3D, 0x80, 0x00, 0x00, 0x00};            /* c1db90: cmp eax, 0x80 */
+    static const u8 distance[8] = {0xF3, 0x0F, 0x58, 0xD1,                       /* c1dbf2: addss xmm2, xmm1 */
+                                   0xF3, 0x0F, 0x58, 0xD0};                      /* c1dbf6: addss xmm2, xmm0 */
+    float range;
+    memcpy(&range, (const void *)CE(0xe8b800), 4);
+    if (!expect_code(0xc1db82, caller_site, sizeof caller_site, "fixture lights") ||
+        !expect_code(0xc1dbf2, distance, sizeof distance, "fixture lights") || !calls_to(0xa32820, 0xc1db60) ||
+        range != FIXTURE_LIGHTS_RANGE_SQUARED) {
+        log_text("fixture lights: code not as expected - FusionFix's lights out of view stay\r\n");
+        return;
+    }
+    g_fixture_lights_continue = CE(0xc1db90);
+    g_fixture_lights_exit = CE(0xc1e1eb);
+    g_fixture_lights_range = CE(0xe8b800);
+    g_fixture_lights_compare = CE(0xc1dbfa);
+    patch_jmp_over(0xc1db8b, 5, (void *)fixture_lights_caller_thunk);   /* 5: the "and" */
+    patch_jmp_over(0xc1dbf2, sizeof distance, (void *)fixture_lights_range_thunk);
+    log_text("lamppost and building lights: only those the game makes (in view, or within 35 m)\r\n");
+}
+
+/* the helicopter searchlight */
+static void install_searchlight(void) {
+    static const u8 blocked[13] = {0x80, 0xBF, 0x30, 0x20, 0x00, 0x00, 0x00,     /* b69f14: cmp byte [edi+0x2030], 0 */
+                                   0x0F, 0x85, 0x03, 0x04, 0x00, 0x00};          /* b69f1b: jne b6a324 */
+    u8 store[6] = {0x89, 0x0D};                                                   /* b69f86: mov [1670cd0], ecx */
+    put_address(store + 2, 0x1670cd0);
+    if (!expect_code(0xb69f14, blocked, sizeof blocked, "helicopter searchlight") ||
+        !expect_code(0xb69f86, store, sizeof store, "helicopter searchlight")) {
+        log_text("helicopter searchlight: code not as expected - FusionFix's FixHelicopterSearchlights stays\r\n");
+        return;
+    }
+    g_game_searchlight_frame = CE(0x1670cd0);
+    g_frame_counter = CE(0x1173604);
+    g_searchlight_frame = *(const u32 *)g_game_searchlight_frame;
+    g_searchlight_test = CE(0xb69f21);
+    g_searchlight_exit = CE(0xb6a324);
+    g_searchlight_stored = CE(0xb69f8c);
+    patch_jmp_over(0xb69f14, 7, (void *)searchlight_test_thunk);   /* 7: the "cmp" */
+    patch_jmp_over(0xb69f86, sizeof store, (void *)searchlight_store_thunk);
+    log_text("helicopter searchlight: the game's own rule (FusionFix's FixHelicopterSearchlights undone)\r\n");
+}
+
+void install_fusionfix_undo(void) {
+    install_tree_models_undo();
+    if (g_settings.fusionfix) {
+        log_text("FusionFix's other changes to what casts shadows: kept (FusionFixShadows = 1)\r\n");
+        return;
+    }
+    install_vehicle_light_arguments();
+    install_lamp_light_flags();
+    install_interior_scan();
+    install_vehicle_lights_in_view();
+    install_fixture_lights();
+    install_searchlight();
 }

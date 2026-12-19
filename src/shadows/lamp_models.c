@@ -24,8 +24,9 @@
  *   command before it and put back by one after it. Pieces are only ever taken out of a draw, never added to a
  *   bucket the model does not have, so the engine's draw code is used as it is.
  *   The model must be FusionFix's as listed (shader count and buckets checked every time, on both threads);
- *   anything else - the original models, another version - is drawn as before. (FusionFix builds after 5.1.2 no
- *   longer replace the 25 BM_NYlamp, CJ_NYLAMP and BM_FOUNT_LAMP models; the 12 they still replace are 5.1.2's.)
+ *   anything else - the original models, another version - is drawn as before, and the log says which it is.
+ *   (FusionFix builds after 5.1.2 no longer replace the 25 BM_NYlamp, CJ_NYLAMP and BM_FOUNT_LAMP models: those
+ *   are the game's originals there; the 12 they still replace are 5.1.2's.)
  */
 #include "shadows_internal.h"
 #include "lamp_models.h"
@@ -80,6 +81,16 @@ static int is_ff_model(const struct lamp_model *m, i16 model_index, int strict) 
         u8 b = sh[s][9];
         if (b != m->ff[s] && (strict || b != EXCLUDED_BUCKET)) return 0;
     }
+    return 1;
+}
+
+/* the game's original model? (its buckets as lamppost.img has them; nothing of ours moves pieces of an original) */
+static int is_original_model(const struct lamp_model *m, i16 model_index) {
+    u32 n;
+    u8 **sh = model_shaders(model_index, &n);
+    if (!sh || n != m->slots) return 0;
+    for (u32 s = 0; s < n; s++)
+        if (!sh[s] || sh[s][9] != m->orig[s]) return 0;
     return 1;
 }
 
@@ -175,7 +186,11 @@ __attribute__((used)) void lamp_models_draw(void *ent, const u32 *a) {
             st->logged = 1;
             log_text("lamp model ");
             log_text(st->m->name);
-            log_text(": not FusionFix 5.1.2's replacement (the original, or another version) - drawn as it is\r\n");
+            log_text(is_original_model(st->m, idx)
+                         ? ": the game's original (FusionFix's dev builds no longer replace it) - casts shadows as "
+                           "in 1.0.4.0\r\n"
+                         : ": neither the game's original nor FusionFix 5.1.2's replacement (another version) - "
+                           "drawn as it is\r\n");
         }
         draw(ent, a[0], a[1], a[2], (i32)a[3]);
         return;

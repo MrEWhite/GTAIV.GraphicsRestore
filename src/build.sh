@@ -10,7 +10,8 @@ SOURCES="core/core.c core/fusionfix.c core/all_stips.c
          shadows/fusionfix.c shadows/fusionfix_undo.c shadows/menu.c shadows/game_files.c
          definition/definition.c definition/passes.c
          stipple/stipple.c
-         msaa/msaa.c msaa/alpha_to_mask.c msaa/vk_resolve.c"
+         msaa/msaa.c msaa/alpha_to_mask.c msaa/vk_resolve.c
+         grass/grass.c"
 mkdir -p obj
 llvm-dlltool -m i386 -k -d kernel32.def -l obj/kernel32.lib
 OBJS=""

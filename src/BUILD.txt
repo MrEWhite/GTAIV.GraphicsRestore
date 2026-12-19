@@ -22,7 +22,8 @@ Layout
     lamps.c                  lamp and headlight shadows
     vehicles.c               vehicles and the people in them in shadows: 1.0.4.0's rules, FusionFix's for lamps
     lamp_models.c            FusionFix's replacement lamp models cast shadows as the originals
-    fusionfix_undo.c         FusionFix's changes to what casts shadows, undone (FusionFixShadows = 0)
+    fusionfix_undo.c         FusionFix's changes to the lights and to what casts shadows, undone
+                             (FusionFixShadows = 0)
     device_states.c          1.0.4.0's Direct3D render and sampler states for the shadow phases
     trees.c                  tree shadows: tree batches and tree imposters
     fusionfix.c              FusionFix's shadow options
@@ -59,6 +60,12 @@ Layout
     msaa_spirv.h             generated: the edge pass's SPIR-V (tools/spv/build_msaa_spv.py)
     alpha_to_mask.c          the 360's alpha-to-mask: the Msaa folder's files, its draws drawn once per sample
     msaa_files.h             generated: the files of the mod's Msaa folder (both versions) with size and hash
+  grass/                     the game's grass and other scattered (procedural) objects at any View Distance and
+                             Detail Distance as at the defaults 25 and 31
+    grass.h                  what core.c calls
+    grass.c                  the [Grass] option; the plant code's radius from Detail Distance 31; the draw distance
+                             and fade of procedural objects with the values of 25 and 31 (start reading at its
+                             comment: it says why the grass goes missing and what is changed)
   tools/gen_files_list.py    makes definition_files.h from the Definition folder
   tools/gen_files_list2.py   makes shadow_files.h / stipple_files.h / msaa_files.h from the Shadows / Stipple / Msaa
                              folder's two versions (run it whenever that folder's files change)

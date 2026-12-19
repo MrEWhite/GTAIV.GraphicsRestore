@@ -11,7 +11,7 @@
  *   lamps.c            lamp and headlight shadows: 16 lamp phases, light selection, per-light lighting
  *   vehicles.c         vehicles and the people in them in shadows: 1.0.4.0's rules, FusionFix's for lamp shadows
  *   lamp_models.c      FusionFix's replacement lamp models cast shadows as the originals
- *   fusionfix_undo.c   FusionFix's changes to what casts shadows, undone (FusionFixShadows = 0)
+ *   fusionfix_undo.c   FusionFix's changes to the lights and to what casts shadows, undone (FusionFixShadows = 0)
  *   device_states.c    puts 1.0.4.0's Direct3D render and sampler states in place for every shadow phase
  *   trees.c            tree shadows: tree batches and the tree pictures ("imposters") the sun shadow draws
  *   fusionfix.c        FusionFix's shadow options (finding FusionFix and reading options in general: core)
@@ -187,6 +187,5 @@ void check_shadow_files(int enabled);                 /* start-up: logs whether 
 
 /* ---------------------------------------------------------------- shadows.c */
 void shadows_per_frame(void);
-u8 *function_head_copy(u32 at, u32 n);                /* a game function's first n bytes, then a jump to the rest */
 
 #endif

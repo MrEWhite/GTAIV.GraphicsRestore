@@ -19,7 +19,8 @@ The rest are optional: vanilla-as-possible depth of field with resolution scalin
 (derived from 1.0.4.0 in this case); the original stipple pattern (which is handled much better here with MSAA than
 it was originally), at the size it has on the Xbox 360 if you like; and even the original static blur and stipple
 filter with resolution scaling (the latter gives the Xbox 360 version that "oil painting" look), if you want those
-things for some reason.
+things for some reason. It can also fix the grass that goes missing above the default View Distance and Detail
+Distance.
 
 ## Features
 
@@ -29,6 +30,7 @@ things for some reason.
 | **Definition** | The original depth of field, plus the "Definition Off" look that FusionFix leaves out (static blur and stipple smoothing). Off by default | 1.2.0.59 on PC, or the Xbox 360 |
 | **Stipple** | The game's original stipple dot patterns for fading objects, leaves, grass, hair and fences, optionally at the size they have on a 720p screen. Off by default | 1.2.0.59, or the Xbox 360 |
 | **Shadows** | The whole 1.0.4.0 shadow system: sun, lamp and headlight shadows, vehicles, trees, and the Shadow Density slider. Off by default | GTA IV 1.0.4.0 |
+| **Grass** | Grass and the other objects the game scatters over the ground, placed and drawn at any View Distance and Detail Distance as at the defaults 25 and 31. Fixes grass going missing at higher settings. Off by default | The game at its default (and console) distances |
 
 Each feature has its own switch and its own files. With one off, the mod leaves that part of the game exactly as
 FusionFix has it.
@@ -49,8 +51,9 @@ Download the latest release from the [Releases](../../releases) page and unpack 
 2. For MSAA, copy the `update` folder from the Msaa folder into the game folder. It comes in two versions, so pick
    `FusionFix 5.1.2` or `FusionFix dev` to match your FusionFix. MSAA is on by default, and it is the only thing
    that is.
-3. Definition, Stipple and Shadows are off by default. For each one you want, set `Enabled=1` in its section of
-   the ini. Definition's one file is in the Msaa folder too, so there is nothing more to copy for it. For Stipple
+3. Definition, Stipple, Shadows and Grass are off by default. For each one you want, set `Enabled=1` in its section
+   of the ini. Definition's one file is in the Msaa folder too, and Grass needs no files, so there is nothing more
+   to copy for those. For Stipple
    and Shadows, copy the `update` folder too (the same two versions). Don't copy the Shadows folder unless you
    turn `[Shadows]` on: its shader files only work with the feature enabled. If you do use it, copy it **last**:
    the folders share shader files, and the Shadows versions already include the others' changes.
@@ -114,6 +117,11 @@ this, dims them the way FusionFix does; it is off by default because it isn't ho
   the game draws at the screen's size, which is how coarse they are on the Xbox 360.
 - **Shadows.** The mod loads 1.0.4.0's shadow code into the game and links it to 1.2.0.59, replacing the cascade
   shadows. FusionFix's shaders are changed to read the 1.0.4.0 shadow maps.
+- **Grass.** The game fills the ground triangles within a radius of the camera with grass and other small objects.
+  The radius grows with the Detail Distance, but the room for triangles and objects (512 each) does not, so above
+  the default the room runs out on far-away ground and the ground near the camera stays bare. The mod keeps the
+  radius of Detail Distance 31, and draws and fades these objects with the values of View Distance 25 and Detail
+  Distance 31. Every other object follows the sliders as before.
 
 ## Building
 

@@ -43,8 +43,6 @@ vkr *vkr_create(void *instance, void *physical_device, void *device, vkr_u32 que
 /* Puts the pass on the queue (the caller holds DXVK's submission queue lock and has flushed DXVK's work first).
    1 on success. */
 int vkr_submit(vkr *r, void *queue);
-/* 1 if the pass was recorded for exactly these targets (images and layouts) */
-int vkr_matches(const vkr *r, const vkr_targets *t);
 /* Destroys it (the caller makes sure the GPU no longer runs it: queue idle). */
 void vkr_destroy(vkr *r);
 /* GPU memory of its own images (one whole 2x target and three a band high), in bytes */

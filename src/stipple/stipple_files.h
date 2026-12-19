@@ -54,7 +54,7 @@ static const mod_file g_stipple_files[N_STIPPLE_FILES] = {
     {"common\\shaders\\win32_30\\gta_spec_decal.fxc", 62409, 0xa9b20725},
     {"common\\shaders\\win32_30\\gta_spec_reflect.fxc", 63163, 0x6b28a49e},
     {"common\\shaders\\win32_30\\gta_spec_reflect_decal.fxc", 63559, 0xf35fe0a7},
-    {"common\\shaders\\win32_30\\gta_trees.fxc", 13730, 0xcb48de7a},
+    {"common\\shaders\\win32_30\\gta_trees.fxc", 13834, 0x07009bb5},
     {"common\\shaders\\win32_30\\gta_wire.fxc", 60566, 0x34c583cb},
     {"common\\shaders\\win32_30\\rage_default.fxc", 60082, 0x1dea8ac2},
 };
@@ -111,7 +111,7 @@ static const mod_file g_stipple_dev_files[N_STIPPLE_DEV_FILES] = {
     {"common\\shaders\\win32_30\\gta_spec_decal.fxc", 66530, 0x897ed190},
     {"common\\shaders\\win32_30\\gta_spec_reflect.fxc", 67284, 0xadd8c871},
     {"common\\shaders\\win32_30\\gta_spec_reflect_decal.fxc", 67680, 0x5aee0a49},
-    {"common\\shaders\\win32_30\\gta_trees.fxc", 14278, 0x9117af1a},
+    {"common\\shaders\\win32_30\\gta_trees.fxc", 14382, 0x2909ff01},
     {"common\\shaders\\win32_30\\gta_wire.fxc", 64687, 0x1795c8ad},
     {"common\\shaders\\win32_30\\rage_default.fxc", 64203, 0x17f069fd},
 };

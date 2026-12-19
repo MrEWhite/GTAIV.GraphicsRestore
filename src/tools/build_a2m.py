@@ -21,12 +21,21 @@ Stipple folder's stipple - is switched off with c138:  texkill X  becomes  cmp t
 Trees (gta_trees ps1, the 360's tree shader 2F49D706): the 360's tree alpha is sat(4 * texture alpha) x fade, and its
 colour the maximum of the texture at the pixel and 4 neighbours 1/64 away in u and v (it spreads the leaves' colour
 over their transparent edges): with c138 on, oC0.xyz is that (only with alpha-to-mask on; oC0.w is not written in
-those draws).
+those draws). FusionFix's Tree Alpha option (c221.w, m: PC 0.625, PC+ 1, Console 4, or its OverrideTreeAlpha) keeps
+a leaf where sat(m * texture alpha) >= 0.3125, i.e. where the texture alpha is at least 0.3125 / m; at Console that is
+0.078125. With alpha-to-mask the 360's ramp is moved by as much as FusionFix moves that cut:
+    sat(4 * texture alpha - s) x fade,  s = 4 * (0.3125 / m - 0.078125) = 1.25 / m - 0.3125
+for m below 4. From m = 4 (Console) up it is the 360's sat(4 * texture alpha) x fade itself, chosen by a compare: so
+Console is the 360's to the bit whatever the GPU's reciprocal gives, and a larger m (only OverrideTreeAlpha can set
+one) never moves the ramp the other way, where s below -0.125 would let the dither cover fully transparent texels,
+which FusionFix cuts at any m. With c138 off (AlphaToMask = 0, or MSAA off) the program is FusionFix's own, the
+option as FusionFix has it.
 Checked for every program, symbolically (symb.py, exact): with c138 = 0 the program cuts and outputs exactly what the
 source program does; with c138 on (base 0.5 and 1.0) it outputs the same (trees: oC0.xyz the 360's) and cuts what the
 source program does without the switched cuts plus the alpha-to-mask cut, the expected operations on the 360's alpha.
 New registers: temps unused by the program; c125 = (0, 0.5, 4, 3), c126 = (8, 2, 0.125, 4), c127 = (1/64, -1/64,
-0, 0) defined in the program (no shader of the game or FusionFix uses c125-c127 or c138); c138 from the device.
+0, 0) defined in the program (no shader of the game or FusionFix uses c125-c127 or c138); c138 from the device. The
+trees' c127.w is 0.3125, and they also read FusionFix's c221.w, which its own tree program reads in the same draws.
 """
 import glob
 import os
@@ -47,6 +56,8 @@ SW = 'c138'
 DEFS = ('def c125, 0, 0.5, 4, 3', 'def c126, 8, 2, 0.125, 4', 'def c127, 0.015625, -0.015625, 0, 0')
 OUR_DEFS = {'c125': (0, f32(0.5), f32(4.0), f32(3.0)), 'c126': (f32(8.0), f32(2.0), f32(0.125), f32(4.0)),
             'c127': (f32(0.015625), f32(-0.015625), 0, 0)}
+TREE_DEFS = DEFS[:2] + ('def c127, 0.015625, -0.015625, 0, 0.3125',)   # the trees' c127.w: FusionFix's 0.3125
+TREE_OUR_DEFS = dict(OUR_DEFS, c127=(f32(0.015625), f32(-0.015625), 0, f32(0.3125)))
 OFF = {SW: (0, 0, 0, 0)}
 ON = {0.5: {SW: (f32(1.0), f32(0.5), f32(0.5), 0)}, 1.0: {SW: (f32(1.0), f32(1.0), f32(0.5), 0)}}
 TREES = {('gta_trees.fxc', 1), ('gta_trees_extended.fxc', 1)}
@@ -99,12 +110,36 @@ def expected_kill(S, a, b, device):
     return node('vec', *[regs[a][0]] * 4)          # texkill a.x: symb reads the x mask as a replicated x
 
 
-def tree_alpha_lines(regs, texa_node, inputs, defs, a):
-    """the 360's tree alpha: sat(4 * texture alpha) * c39.x, into a.x"""
+TREE_ALPHA = 'c221.w_abs'                         # FusionFix's Tree Alpha multiplier (its program uses |c221.w|)
+
+
+def tree_alpha_ops(o, a, b):
+    """the trees' alpha from the texture alpha o, into a.x (b: a temp, free until the alpha-to-mask cut writes it)"""
+    return [f'rcp {b}.x, {TREE_ALPHA}',             # 1 / m
+            f'mul {b}.x, {b}.x, c126.w',            # 4 / m
+            f'mad {b}.x, {b}.x, c127.w, -c127.w',   # s = 0.3125 * 4 / m - 0.3125
+            f'mad_sat {b}.y, {o}, c126.w, -{b}.x',  # sat(4 * alpha - s): the ramp moved with FusionFix's cut
+            f'mul_sat {a}.x, {o}, c126.w',          # sat(4 * alpha): the 360's
+            f'add {b}.z, {TREE_ALPHA}, -c126.w',    # m - 4
+            f'cmp {a}.x, {b}.z, {a}.x, {b}.y',      # m >= 4 (Console): the 360's; below, the moved ramp
+            f'mul {a}.x, {a}.x, c39.x']             # x fade
+
+
+def tree_alpha_lines(regs, texa_node, inputs, defs, a, b):
+    """the trees' alpha (tree_alpha_ops) on the program's texture alpha, into a.x"""
     o = operand_for(regs, texa_node, inputs, defs)
     if not o:
         return None
-    return [f'mul_sat {a}.x, {o}, c126.w', f'mul {a}.x, {a}.x, c39.x'], f'{a}.x'
+    return tree_alpha_ops(o, a, b), f'{a}.x'
+
+
+def tree_alpha_node(texa_node):
+    """the value tree_alpha_ops makes from texa_node, as symb builds it"""
+    P = symb.Program(['ps_3_0'] + list(TREE_DEFS) + tree_alpha_ops('r30.x', 'r28', 'r29'))
+    regs = {'r30': [texa_node] * 4}
+    for i in P.body:
+        P.step(regs, i)
+    return regs['r28'][0]
 
 
 def patch(vlines, code, is_trees):
@@ -120,14 +155,15 @@ def patch(vlines, code, is_trees):
     S = vregs['oC0'][3]                                 # the 360's alpha (1.2.0.59's oC0.w)
     texa = None
     if is_trees:
+        # FusionFix's tree program scales the texture alpha by its Tree Alpha option, |c221.w|
+        assert any(l.startswith('mul_sat ') and l.endswith(', ' + TREE_ALPHA) for l in flines), 'Tree Alpha (c221.w)'
         n = NODES[S]                                   # 1.2.0.59's trees: mul(texld(s0).w, c39.x)
         assert n[0] == 'mul'
         texa = [k for k in n[1:] if NODES[k][0] == 'texld'][0]
-        S = node('mul', *sorted((node('sat', node('mul', *sorted((texa, symb.lit(f32(4.0)))))),
-                                 node('c', 39, 'x'))))
+        S = tree_alpha_node(texa)
     a, b, d = free_temps(flines, 3)
     defs = dict(F.defs)
-    defs.update(OUR_DEFS)
+    defs.update(TREE_OUR_DEFS if is_trees else OUR_DEFS)
     where = []
 
     def at(i, regs, path):
@@ -137,14 +173,15 @@ def patch(vlines, code, is_trees):
         if op.startswith(('if', 'else', 'endif', 'rep', 'loop', 'endrep', 'endloop', 'break')):
             return
         if is_trees:
-            o = tree_alpha_lines(regs, texa, F.inputs, defs, a)
+            o = tree_alpha_lines(regs, texa, F.inputs, defs, a, b)
         else:
             o = source_for(regs, S, a, b, F.inputs, defs)
         if o:
             where.append((i, o))
     F.run_all(on_step=at)
     if not where:
-        o = (tree_alpha_lines({}, texa, F.inputs, defs, a) if is_trees else source_for({}, S, a, b, F.inputs, defs))
+        o = (tree_alpha_lines({}, texa, F.inputs, defs, a, b) if is_trees
+             else source_for({}, S, a, b, F.inputs, defs))
         if o:
             where.append((0, o))
     assert where, 'the 360\'s alpha not found on the top level path'
@@ -155,7 +192,7 @@ def patch(vlines, code, is_trees):
     for k, (l, tk) in enumerate(c.items):
         li = k + 1
         if k == 0:
-            for dl in DEFS:
+            for dl in (TREE_DEFS if is_trees else DEFS):
                 out.append((dl, asm(dl)))
             if 'dcl vPos.xy' not in flines:
                 out.append(('dcl vPos.xy', asm('dcl vPos.xy')))

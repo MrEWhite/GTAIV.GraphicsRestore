@@ -183,8 +183,6 @@ enum {
 #define LAYOUT_TRANSFER_DST 7
 #define ASPECT_COLOR 1
 #define ASPECT_DEPTH_STENCIL 6
-#define STAGE_FRAGMENT_SHADER 0x80
-#define STAGE_COLOR_OUTPUT 0x400
 #define STAGE_TRANSFER 0x1000
 #define STAGE_ALL 0x10000
 #define ACCESS_SHADER_READ 0x20
@@ -232,7 +230,6 @@ typedef void (VKR_API *PFN_free_cbs)(VkDevice, VkCommandPool, u32, const VkComma
 /* a resolve pass: everything made for one set of targets */
 struct vkr {
     VkDevice dev;
-    vkr_targets t;
     VkImage own[4];                                   /* [0] the size of the targets, [1]-[3] a band high */
     u32 band_height;
     VkDeviceMemory mem[4];
@@ -291,7 +288,6 @@ vkr *vkr_create(void *instance, void *physical_device, void *device, u32 queue_f
     memset(r, 0, sizeof *r);
     VkDevice dev = device;
     r->dev = dev;
-    r->t = *t;
     typedef vkr_void_fn (VKR_API *PFN_gdpa)(VkDevice, const char *);
     PFN_gdpa gdpa = (PFN_gdpa)gipa(instance, "vkGetDeviceProcAddr");
     PFN_mem_props mem_props = (PFN_mem_props)gipa(instance, "vkGetPhysicalDeviceMemoryProperties");
@@ -747,20 +743,6 @@ int vkr_submit(vkr *r, void *queue) {
     si.commandBufferCount = 1;
     si.pCommandBuffers = &r->cmd;
     return r->submit(queue, 1, &si, 0) == 0;
-}
-
-/* the same image, in the same layout and format */
-static int same_image(const vkr_image *a, const vkr_image *b) {
-    return a->image == b->image && a->layout == b->layout && a->format == b->format;
-}
-
-int vkr_matches(const vkr *r, const vkr_targets *t) {
-    if (r->t.width != t->width || r->t.height != t->height || !same_image(&r->t.ms_depth, &t->ms_depth) ||
-        !same_image(&r->t.dst_depth, &t->dst_depth))
-        return 0;
-    for (u32 k = 0; k < 4; k++)
-        if (!same_image(&r->t.ms[k], &t->ms[k]) || !same_image(&r->t.dst[k], &t->dst[k])) return 0;
-    return 1;
 }
 
 vkr_u64 vkr_memory(const vkr *r) {

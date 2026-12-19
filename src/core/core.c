@@ -9,12 +9,14 @@
  *   definition/  1.2.0.59's Definition Off blur and depth of field                     (definition/definition.c)
  *   stipple/     the game's original stipple                                           (stipple/stipple.c)
  *   msaa/        the Xbox 360's 2x MSAA G-buffer, edge blend and alpha-to-mask         (msaa/msaa.c)
+ *   grass/       the grass at any View Distance and Detail Distance as at 25 and 31    (grass/grass.c)
  */
 #include "core.h"
 #include "../shadows/shadows.h"
 #include "../definition/definition.h"
 #include "../stipple/stipple.h"
 #include "../msaa/msaa.h"
+#include "../grass/grass.h"
 
 int _fltused = 0;                                     /* tells the linker floating point is used (no C runtime) */
 
@@ -307,11 +309,39 @@ void patch_jmp(u32 at, void *dest) {
     memcpy(b + 1, &rel, 4);
     write_code(at, b, 5);
 }
+void patch_jmp_over(u32 at, u32 n, void *dest) {
+    u8 b[16] = {0xE9};
+    u32 rel = (u32)dest - (CE(at) + 5);
+    memcpy(b + 1, &rel, 4);
+    for (u32 i = 5; i < n; i++) b[i] = 0x90;
+    write_code(at, b, n);
+}
 void patch_call(u32 at, void *dest) {
     u8 b[5] = {0xE8};
     u32 rel = (u32)dest - (CE(at) + 5);
     memcpy(b + 1, &rel, 4);
     write_code(at, b, 5);
+}
+
+/* A copy of the n bytes at 'at' (at most 11: whole instructions that run the same anywhere) followed by a jump to
+   what comes after them. Of a function's first bytes: calling the copy runs the function as it was. 0 if no
+   memory could be had. The copies share one page. */
+u8 *function_head_copy(u32 at, u32 n) {
+    static u8 *page;
+    static u32 used;
+    if (!page || used + 16 > 4096) {
+        page = VirtualAlloc(0, 4096, MEM_COMMIT_RESERVE, PAGE_EXECUTE_READWRITE);
+        used = 0;
+        if (!page) return 0;
+    }
+    u8 *t = page + used;
+    used += 16;
+    memcpy(t, (void *)CE(at), n);
+    t[n] = 0xE9;
+    u32 rel = CE(at + n) - (u32)(t + n + 5);
+    memcpy(t + n + 1, &rel, 4);
+    FlushInstructionCache(GetCurrentProcess(), t, 16);
+    return t;
 }
 
 /* ---------------------------------------------------------------- crash log
@@ -479,7 +509,7 @@ static long __stdcall on_exception(void *info) {
 /* ---------------------------------------------------------------- start */
 
 /* Which features are on ([<Feature>] Enabled), read in DllMain before anything is changed. */
-static u8 g_shadows_on, g_definition_on, g_stipple_feature_on, g_msaa_on;
+static u8 g_shadows_on, g_definition_on, g_stipple_feature_on, g_msaa_on, g_grass_on;
 
 /* Starts every feature that is on: the composite first (MSAA draws its edge blend there), the stipple before MSAA
    (both stand in front of the wrapper's SetRenderTarget; MSAA has to be the outer one). The mod needs FusionFix
@@ -510,6 +540,10 @@ static void start(void) {
         log_text("[shadows]\r\n");
         if (!shadows_init()) log_text("shadows: NOT installed - the game's own shadows run unchanged\r\n");
     }
+    if (g_grass_on) {
+        log_text("[grass]\r\n");
+        if (!grass_init()) log_text("grass: NOT installed - the game's own grass runs unchanged\r\n");
+    }
     log_flush();
 }
 
@@ -519,6 +553,7 @@ static int any_feature_enabled(void) {
     g_definition_on = (u8)definition_enabled();
     g_stipple_feature_on = (u8)stipple_enabled();
     g_msaa_on = (u8)msaa_enabled();
+    g_grass_on = (u8)grass_enabled();
     if (!g_msaa_on) log_text("[msaa]\r\nEnabled = 0: the game's own G-buffer, without MSAA\r\n");
     if (!g_definition_on && !g_msaa_on) {
         log_text("[definition]\r\n");
@@ -532,7 +567,11 @@ static int any_feature_enabled(void) {
         log_text("[shadows]\r\n");
         shadows_off();
     }
-    return g_shadows_on || g_definition_on || g_stipple_feature_on || g_msaa_on;
+    if (!g_grass_on) {
+        log_text("[grass]\r\n");
+        grass_off();
+    }
+    return g_shadows_on || g_definition_on || g_stipple_feature_on || g_msaa_on || g_grass_on;
 }
 
 /* When the mod is loaded before FusionFix (another folder, another loader), the decision is put off until every
